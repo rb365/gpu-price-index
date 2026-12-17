@@ -4,6 +4,8 @@ import {
   addDays,
   benchmarkQuotes,
   buildModel,
+  compareRef,
+  defaultWindowId,
   describeChange,
   describeGroupChange,
   fetchSortKey,
@@ -20,10 +22,9 @@ import {
   usdParts,
   weekday,
   windowById,
+  windowStatus,
 } from "./logic.js";
 
-const SWITCH = ["1d", "1w", "1m"];
-const DEFAULT_ORDER = ["1w", "1d", "1m"];
 const FAMILY_BLURB = { H100: "Hopper", H200: "Hopper", B200: "Blackwell", B300: "Blackwell Ultra" };
 const SPARK = { tiny: { width: 64, height: 30 }, narrow: { width: 88, height: 30 }, wide: { width: 150, height: 32 } };
 // A sparkline is never scaled tighter than this share of its price, so a 1% wobble stays small.
@@ -31,13 +32,15 @@ const MIN_RANGE = 0.1;
 
 const VIEW_KEY = "gpu-index-view";
 
-// gpus: the GPUs shown, or null for all. closed: GPU groups folded to their header.
+// vs: a window id or a picked YYYY-MM-DD day. gpus: the GPUs shown, or null for all.
+// closed: GPU groups folded to their header.
 const state = { vs: null, open: new Set(), gpus: null, closed: new Set() };
 const wide = window.matchMedia("(min-width: 720px)");
 const tiny = window.matchMedia("(max-width: 359px)");
 let model = null;
 let manifest = null;
 let historyReady = false;
+let loadedDays = [];
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -85,8 +88,7 @@ function gpuList(raw) {
 
 function readState() {
   const params = new URLSearchParams(location.search);
-  const vs = params.get("vs");
-  state.vs = SWITCH.includes(vs) ? vs : null;
+  state.vs = params.get("vs");
   let saved = {};
   try {
     saved = JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") || {};
@@ -108,7 +110,7 @@ function saveView() {
 
 function syncUrl() {
   const url = new URL(location.href);
-  if (state.vs === defaultWindow()) url.searchParams.delete("vs");
+  if (state.vs === defaultWindowId(manifest.dates)) url.searchParams.delete("vs");
   else url.searchParams.set("vs", state.vs);
   if (state.gpus) url.searchParams.set("gpu", [...state.gpus].join(","));
   else url.searchParams.delete("gpu");
@@ -124,8 +126,8 @@ async function fetchDay(date) {
   return { date, rows: latestFetchRows(parseCsv(await file.text())) };
 }
 
-// Today and the comparison days are enough for prices and changes, so they load first.
-// The rest of the archive only feeds the sparklines.
+// Today, the window days, and a picked day from the link are enough for prices and changes, so they
+// load first. The rest of the archive only feeds the sparklines.
 async function loadArchive(onFirst) {
   const response = await fetch(asset("data/manifest.json"), { cache: "no-cache" });
   if (!response.ok) throw new Error(`data/manifest.json returned ${response.status}`);
@@ -134,12 +136,23 @@ async function loadArchive(onFirst) {
   const dates = [...new Set(body.dates)].sort();
   const latest = dates.at(-1);
   const listed = new Set(dates);
-  const firstDates = [latest, ...WINDOWS.map((window) => addDays(latest, -window.days))].filter((date) => listed.has(date));
+  const picked = compareRef(state.vs, dates);
+  const firstDates = [latest, ...WINDOWS.map((window) => addDays(latest, -window.days)), picked?.thenDate].filter((date) => listed.has(date));
   const first = await Promise.all([...new Set(firstDates)].map(fetchDay));
+  loadedDays = first;
   onFirst({ manifest: body, dates, model: buildModel(first) });
   const loaded = new Set(first.map((day) => day.date));
   const rest = await Promise.all(dates.filter((date) => !loaded.has(date)).map(fetchDay));
-  return { manifest: body, dates, model: buildModel([...first, ...rest]) };
+  loadedDays = [...loadedDays, ...rest.filter((day) => !loadedDays.some((have) => have.date === day.date))];
+  return { manifest: body, dates, model: buildModel(loadedDays) };
+}
+
+// A day picked before the whole archive has arrived is fetched on its own.
+async function ensureDay(date) {
+  if (model.present.has(date) || !manifest.dates.includes(date)) return;
+  const day = await fetchDay(date);
+  if (!loadedDays.some((have) => have.date === date)) loadedDays = [...loadedDays, day];
+  model = buildModel(loadedDays);
 }
 
 function showError(error) {
@@ -156,37 +169,100 @@ function showError(error) {
 
 /* ---------- comparison window ---------- */
 
-function currentWindow() {
-  return windowById(state.vs) || windowById("1w");
-}
-
-function windowAvailable(id) {
-  return model.present.has(addDays(model.latestDate, -windowById(id).days));
-}
-
-function defaultWindow() {
-  if (!model) return "1w";
-  return DEFAULT_ORDER.find(windowAvailable) || "1w";
-}
-
 function firstDate() {
   return manifest?.dates?.[0] ?? null;
 }
 
+function currentRef() {
+  return compareRef(state.vs, manifest.dates) || compareRef(defaultWindowId(manifest.dates), manifest.dates);
+}
+
+function cards() {
+  return benchmarkQuotes(model, [currentRef()]);
+}
+
+let noteTimer = 0;
+
+function showNote(text, { sticky = false } = {}) {
+  const note = document.getElementById("vs-note");
+  clearTimeout(noteTimer);
+  note.textContent = text;
+  note.hidden = !text;
+  if (text && !sticky) noteTimer = setTimeout(() => renderNote(), 4000);
+}
+
+// A picked day keeps a line under the switch naming the snapshot it compares with.
+function renderNote() {
+  const ref = currentRef();
+  if (ref.kind !== "date") return showNote("");
+  const picked = formatDay(ref.requested);
+  showNote(ref.nearest
+    ? `No snapshot on ${picked}, so comparing with the nearest earlier one: ${weekday(ref.thenDate)} ${ref.long}.`
+    : `Comparing with ${weekday(ref.thenDate)} ${ref.long}.`, { sticky: true });
+}
+
 function setWindow(id) {
-  if (!SWITCH.includes(id) || state.vs === id) return;
+  const status = windowStatus(id, manifest.dates);
+  if (!status.enabled) {
+    showNote(`${windowById(id).long} ago is ${formatDay(status.thenDate)}, before the archive starts on ${formatDay(firstDate())}.`);
+    return;
+  }
+  if (state.vs === id) return;
   state.vs = id;
   renderSwitch();
   renderTable();
   syncUrl();
 }
 
+async function setDay(day) {
+  const ref = compareRef(day, manifest.dates);
+  if (!ref) {
+    showNote(`Pick a day from ${formatDay(firstDate())} to ${formatDay(addDays(model.latestDate, -1))}.`);
+    renderSwitch();
+    return;
+  }
+  state.vs = day;
+  try {
+    await ensureDay(ref.thenDate);
+  } catch (error) {
+    showError(error);
+  }
+  renderSwitch();
+  renderTable();
+  syncUrl();
+}
+
 function renderSwitch() {
+  const ref = currentRef();
   for (const button of document.querySelectorAll("#bar [data-window]")) {
     const id = button.dataset.window;
-    const then = addDays(model.latestDate, -windowById(id).days);
-    button.setAttribute("aria-pressed", id === state.vs ? "true" : "false");
-    button.title = windowAvailable(id) ? `Compare with ${formatDay(then)}` : `No snapshot on ${formatDay(then)}`;
+    const status = windowStatus(id, manifest.dates);
+    button.setAttribute("aria-pressed", ref.kind === "window" && ref.id === id ? "true" : "false");
+    button.setAttribute("aria-disabled", status.enabled ? "false" : "true");
+    button.querySelector(".why").textContent = status.enabled ? "" : `(${status.note})`;
+    button.title = status.enabled ? `Compare with ${formatDay(status.thenDate)}` : `${windowById(id).long} ago: ${status.note}`;
+  }
+  const input = document.getElementById("pick-date");
+  input.min = firstDate();
+  input.max = addDays(model.latestDate, -1);
+  input.value = ref.kind === "date" ? ref.requested : "";
+  const pick = document.getElementById("pick-btn");
+  pick.setAttribute("aria-pressed", ref.kind === "date" ? "true" : "false");
+  const pickedDay = ref.kind === "date" ? formatDayCompact(ref.requested, model.latestDate) : "";
+  pick.querySelector(".long").textContent = pickedDay || "Pick date";
+  pick.setAttribute("aria-label", pickedDay ? `Pick date, ${pickedDay} picked` : "Pick date");
+  pick.title = `Compare with any day from ${formatDay(firstDate())} to ${formatDay(input.max)}`;
+  renderNote();
+}
+
+// Touch screens tap the transparent date input itself, which opens the native picker everywhere.
+// With a mouse or keyboard, the button opens it.
+function openPicker() {
+  const input = document.getElementById("pick-date");
+  try {
+    input.showPicker();
+  } catch {
+    input.focus();
   }
 }
 
@@ -328,13 +404,13 @@ function quoteSparkline(quote, comparison) {
 /* ---------- table ---------- */
 
 function visibleCards() {
-  return benchmarkQuotes(model).filter((card) => !state.gpus || state.gpus.has(card.family));
+  return cards().filter((card) => !state.gpus || state.gpus.has(card.family));
 }
 
 function renderTable() {
   const root = document.getElementById("prices");
   root.removeAttribute("aria-busy");
-  const window = currentWindow();
+  const window = currentRef();
   const table = el("table", { class: "prices", role: "table" });
   table.append(el("caption", {
     class: "sr-only",
@@ -527,7 +603,10 @@ function detailRow(quote, window, id) {
   add("Listing", `${quote.sku}${quote.gpuCount ? ` · ${quote.gpuCount} GPUs` : ""}`);
   if (quote.region) add("Region", quote.region);
   const changes = el("ul", { class: "changes" });
-  for (const windowId of SWITCH) changes.append(changeLine(quote.comparisons[windowId], windowById(windowId), "li"));
+  for (const item of WINDOWS) {
+    if (windowStatus(item.id, manifest.dates).enabled) changes.append(changeLine(quote.comparisons[item.id], item, "li"));
+  }
+  if (window.kind === "date") changes.append(changeLine(quote.comparisons[window.id], window, "li"));
   add("Changes", changes);
   const instance = numberOrNull(quote.row.price_usd_per_instance_hour);
   if (instance != null) add("Per instance", `${formatUsd(instance)} per hour`);
@@ -678,8 +757,8 @@ function renderMeta() {
 function redrawOpenCharts() {
   for (const row of document.querySelectorAll("tr.detail")) {
     if (row.closest("[hidden]")) continue;
-    const quote = benchmarkQuotes(model).flatMap((card) => card.quotes).find((item) => item.id === row.querySelector(".big")?.dataset.id);
-    if (quote) drawBig(row.querySelector(".big"), row.querySelector(".readout"), quote, quote.comparisons[currentWindow().id]);
+    const quote = cards().flatMap((card) => card.quotes).find((item) => item.id === row.querySelector(".big")?.dataset.id);
+    if (quote) drawBig(row.querySelector(".big"), row.querySelector(".readout"), quote, quote.comparisons[currentRef().id]);
   }
 }
 
@@ -688,6 +767,10 @@ function boot() {
   for (const button of document.querySelectorAll("#bar [data-window]")) {
     button.addEventListener("click", () => setWindow(button.dataset.window));
   }
+  document.getElementById("pick-btn").addEventListener("click", openPicker);
+  document.getElementById("pick-date").addEventListener("change", (event) => {
+    if (event.target.value) setDay(event.target.value);
+  });
   for (const button of document.querySelectorAll("#filters [data-gpu]")) {
     button.addEventListener("click", () => setFilter(button.dataset.gpu));
   }
@@ -703,7 +786,7 @@ function boot() {
   loadArchive((first) => {
     manifest = { ...first.manifest, dates: first.dates };
     model = first.model;
-    if (!state.vs) state.vs = defaultWindow();
+    if (!compareRef(state.vs, manifest.dates)) state.vs = defaultWindowId(manifest.dates);
     renderMeta();
     renderSwitch();
     renderTable();
