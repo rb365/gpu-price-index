@@ -7,17 +7,25 @@ import { fileURLToPath } from "node:url";
 import {
   addDays,
   benchmarkQuotes,
+  biggestMovers,
   billingClass,
   billingLabel,
   buildModel,
+  describeChange,
+  formatDayCompact,
   formatPct,
+  formatPctMagnitude,
+  formatUsd,
   gpuFamily,
   latestFetchRows,
   parseCsv,
   pctChange,
   priceNumber,
   selectSeries,
+  summarizeFamily,
+  usdParts,
   weekday,
+  windowById,
 } from "../logic.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,6 +77,67 @@ test("percent formatting matches the published spot check", () => {
   assert.equal(formatPct(pctChange(1, 0)), null);
   assert.equal(priceNumber({ price_usd_per_gpu_hour: "" }), null);
   assert.equal(priceNumber({ price_usd_per_gpu_hour: "N/A" }), null);
+});
+
+test("prices show every published decimal and are never rounded", () => {
+  assert.equal(formatUsd(6.88), "$6.88");
+  assert.equal(formatUsd(3.4914), "$3.4914");
+  assert.equal(formatUsd(27.931467), "$27.931467");
+  assert.equal(formatUsd(9.5), "$9.50");
+  assert.equal(formatUsd(14), "$14.00");
+  assert.equal(formatUsd(null), null);
+  assert.deepEqual(usdParts(12.29), { text: "$12.29", pad: "00" });
+  assert.deepEqual(usdParts(2.458), { text: "$2.458", pad: "0" });
+  assert.deepEqual(usdParts(3.4914), { text: "$3.4914", pad: "" });
+  assert.equal(formatDayCompact("2026-11-16", "2026-12-16"), "16 Nov");
+  assert.equal(formatDayCompact("2025-12-16", "2026-01-15"), "16 Dec 2025");
+});
+
+test("every change states its direction, its window, and the earlier price and date", () => {
+  const month = windowById("1m");
+  const refs = { firstDate: "2026-11-15", refDate: "2026-12-16" };
+  const base = { daysBack: 30, thenDate: "2026-11-16" };
+
+  const cheaper = describeChange({ ...base, now: 3.4914, then: 3.8743, pct: pctChange(3.4914, 3.8743), status: "cheaper" }, month, refs);
+  assert.equal(cheaper.arrow, "▼");
+  assert.equal(cheaper.main, "9.9% cheaper");
+  assert.equal(cheaper.vs, "than 1 month ago");
+  assert.equal(cheaper.was, "was $3.8743 on 16 Nov");
+  assert.equal(cheaper.sentence, "9.9% cheaper than 1 month ago: $3.4914 now, was $3.8743 on 16 November 2026.");
+
+  const pricier = describeChange({ ...base, now: 8.07, then: 6.16, pct: pctChange(8.07, 6.16), status: "pricier" }, month, refs);
+  assert.equal(pricier.arrow, "▲");
+  assert.equal(`${pricier.main} ${pricier.vs}`, "31.0% pricier than 1 month ago");
+  assert.equal(pricier.was, "was $6.16 on 16 Nov");
+
+  const same = describeChange({ ...base, now: 6.88, then: 6.88, pct: 0, status: "same" }, month, refs);
+  assert.equal(`${same.main} ${same.vs}`, "No change vs 1 month ago");
+  assert.equal(same.was, "was also $6.88 on 16 Nov");
+
+  const tiny = describeChange({ ...base, now: 100.001, then: 100, pct: pctChange(100.001, 100), status: "pricier" }, month, refs);
+  assert.equal(tiny.main, "<0.01% pricier");
+  assert.equal(formatPctMagnitude(-0.004), "<0.01%");
+  assert.equal(formatPctMagnitude(-0.04), "0.04%");
+
+  const early = describeChange({ daysBack: 90, thenDate: "2026-09-17", now: 3.4914, then: null, pct: null, status: "no-file" }, windowById("3m"), refs);
+  assert.equal(early.main, "No snapshot 3 months ago");
+  assert.equal(early.was, "archive starts 15 Nov");
+  assert.match(early.sentence, /^Can’t compare with 3 months ago: 17 September 2026 is before the archive starts on 15 November 2026\.$/);
+
+  const blank = describeChange({ ...base, now: 4, then: null, pct: null, status: "no-then" }, month, refs);
+  assert.equal(blank.main, "No price 1 month ago");
+  assert.equal(blank.was, "not listed on 16 Nov");
+
+  const zero = describeChange({ ...base, now: 4, then: 0, pct: null, status: "no-then" }, month, refs);
+  assert.equal(zero.was, "was $0.00 on 16 Nov");
+
+  const gone = describeChange({ ...base, now: null, then: 5, pct: null, status: "no-now" }, month, refs);
+  assert.equal(gone.main, "Not listed now");
+  assert.equal(gone.was, "was $5.00 on 16 Nov");
+
+  for (const text of [cheaper, pricier, same, tiny, early, blank, zero, gone].flatMap((d) => [d.main, d.vs, d.was, d.sentence])) {
+    assert.doesNotMatch(text, /(^|\s)[+\-−]\d/, `bare signed number in "${text}"`);
+  }
 });
 
 test("gpu and billing classification does not merge neighboring chips", () => {
@@ -130,6 +199,28 @@ test("a missing calendar day is a gap, not a bridge to the previous price", () =
   assert.equal(points[1].inArchive, false);
   assert.equal(model.change(id, 1), null);
   assert.equal(formatPct(model.change(id, 2)), "+33.33%");
+  assert.equal(model.comparison(id, 1).status, "no-file");
+  assert.equal(model.comparison(id, 1).thenDate, "2026-12-16");
+  assert.equal(model.comparison(id, 2).status, "pricier");
+  assert.equal(model.comparison(id, 2).then, 3);
+});
+
+test("comparisons separate a missing file, a missing row, and a blank price", () => {
+  const other = { provider: "Lambda", sku: "NVIDIA HGX H100", billing: "On-demand" };
+  const model = buildModel([
+    { date: "2026-12-14", rows: [row("2026-12-14", "")] },
+    { date: "2026-12-15", rows: [row("2026-12-15", "3.0000"), row("2026-12-15", "2.00", other)] },
+    { date: "2026-12-16", rows: [row("2026-12-16", "3.0000"), row("2026-12-16", "", other)] },
+    { date: "2026-12-17", rows: [row("2026-12-17", "3.0000"), row("2026-12-17", "2.50", other)] },
+  ]);
+  const aws = model.latestRows().find((item) => item.row.provider === "AWS").id;
+  const lambda = model.latestRows().find((item) => item.row.provider === "Lambda").id;
+  assert.equal(model.comparison(aws, 1).status, "same");
+  assert.equal(model.comparison(aws, 3).status, "no-then");
+  assert.equal(model.comparison(aws, 7).status, "no-file");
+  assert.equal(model.comparison(lambda, 1).status, "no-then");
+  assert.equal(model.comparison(lambda, 2).status, "pricier");
+  assert.equal(model.comparison(lambda, 3).status, "no-row");
 });
 
 test("archive files and manifest follow DATA.md", () => {
@@ -235,4 +326,43 @@ test("archive spot-checks as of 16 December 2026", () => {
   const a6000 = model.latestRows().filter((item) => item.row.sku === "NVIDIA A6000" && item.row.gpu_count === "1");
   assert.equal(a6000.length, 2);
   assert.notEqual(a6000[0].id, a6000[1].id);
+
+  const coreweaveView = selectSeries(model, {
+    view: "provider",
+    provider: "CoreWeave",
+    billing: { "on-demand": true, spot: true, "low-priority": true },
+  });
+  assert.deepEqual(coreweaveView.map((series) => series.label), ["H100 · On-demand", "H200 · On-demand", "B200 · On-demand"]);
+});
+
+test("movers and GPU summaries as of 16 December 2026", () => {
+  const { model } = readArchive({ through: FROZEN_THROUGH });
+  const cards = benchmarkQuotes(model);
+
+  const month = biggestMovers(cards, "1m");
+  assert.deepEqual(
+    month.slice(0, 5).map((quote) => `${quote.provider} ${quote.family} ${quote.billing} ${formatPctMagnitude(quote.comparisons["1m"].pct)} ${quote.comparisons["1m"].status}`),
+    [
+      "CoreWeave B200 on-demand 67.2% pricier",
+      "CoreWeave H100 on-demand 31.0% pricier",
+      "CoreWeave H200 on-demand 29.0% pricier",
+      "AWS B300 spot 15.0% cheaper",
+      "AWS H100 spot 9.9% cheaper",
+    ],
+  );
+  const awsSpot = month.find((quote) => quote.provider === "AWS" && quote.family === "H100");
+  assert.equal(awsSpot.comparisons["1m"].thenDate, "2026-11-16");
+  assert.equal(awsSpot.comparisons["1m"].then, 3.8743);
+  assert.deepEqual(biggestMovers(cards, "3m"), []);
+  assert.equal(cards.every((card) => card.quotes.every((quote) => ["no-file", "no-now"].includes(quote.comparisons["3m"].status))), true);
+
+  const h100 = summarizeFamily(cards.find((card) => card.family === "H100"), "1m");
+  assert.equal(h100.onDemand.low.price, 4.5);
+  assert.deepEqual(h100.onDemand.low.quotes.map((quote) => quote.provider), ["Nebius"]);
+  assert.equal(h100.onDemand.max, 12.29);
+  assert.equal(h100.spot.low.price, 2.2712);
+  assert.equal(h100.counts.cheaper + h100.counts.pricier + h100.counts.same + h100.counts.na, 8);
+
+  const b300 = summarizeFamily(cards.find((card) => card.family === "B300"), "1m");
+  assert.equal(b300.unlisted >= 1, true);
 });
