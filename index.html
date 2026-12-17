@@ -66,6 +66,14 @@
       <p class="banner">This page reads the daily archive with JavaScript. The files are in <a href="data/manifest.json">data/manifest.json</a> and <a href="data/snapshots/">data/snapshots/</a>.</p>
     </noscript>
 
+    <div class="filters" id="filters" role="group" aria-label="Show GPUs">
+      <button type="button" data-gpu="all" aria-pressed="true">All</button>
+      <button type="button" data-gpu="H100" aria-pressed="false">H100</button>
+      <button type="button" data-gpu="H200" aria-pressed="false">H200</button>
+      <button type="button" data-gpu="B200" aria-pressed="false">B200</button>
+      <button type="button" data-gpu="B300" aria-pressed="false">B300</button>
+    </div>
+
     <div class="bar" id="bar">
       <div class="switch" role="group" aria-labelledby="switch-label">
         <span class="switch-label" id="switch-label"><span class="roomy">Change </span>vs</span>
@@ -83,9 +91,11 @@
       <h2 id="method-title">How it works</h2>
       <ul>
         <li>Each row is one provider’s flagship listing for that GPU and pricing type: an 8-GPU HGX system where several sizes are listed. Tap a row for its SKU, region, source, and a larger chart. Every other listing is in <a id="csv-link-2" href="data/manifest.json">the day’s CSV</a>.</li>
-        <li>Prices are the snapshot’s <code>price_usd_per_gpu_hour</code> with every decimal the source published. Nothing is rounded, averaged, or filled in. A dash means the source listed no price.</li>
+        <li>Row prices are the snapshot’s <code>price_usd_per_gpu_hour</code> with every decimal the source published. Nothing is rounded or filled in. A dash means the source listed no price.</li>
         <li>A change compares today’s price with the same listing exactly 1, 7, or 30 days earlier. ▼ green means cheaper now, ▲ red means pricier now. If that day has no file, no row, or a blank price, the row says so instead of using the nearest day.</li>
-        <li>Each sparkline is that row’s daily price since <span id="first-day">the archive began</span>, on its own scale (at least 10% of the price tall, so small moves look small). A break is a day with no price. The ring marks the day being compared with.</li>
+        <li>Each GPU heading shows the plain average of that GPU’s rows priced today, to the cent (or four decimals when two averages would otherwise look equal). Its change averages only the rows priced on both days, so a listing that appears or goes missing never counts as a move; when that is fewer rows than today’s, the heading says “same 3 quotes” and shows both averages. Its sparkline averages today’s rows on the days every one of them had a price, and leaves other days as gaps.</li>
+        <li>Tap a GPU heading to fold its rows, or use the chips at the top to show only some GPUs. Both are remembered on this device, and the chips are kept in the link so it can be shared.</li>
+        <li>Each row sparkline is that row’s daily price since <span id="first-day">the archive began</span>, on its own scale (at least 10% of the price tall, so small moves look small). A break is a day with no price. The ring marks the day being compared with.</li>
         <li>Sources: AWS us-east-1 via Vantage (spot is Vantage’s spot average), Azure Retail Prices for <code>Standard_ND96isr_H100_v5</code> in East US, and the CoreWeave, Lambda, and Nebius public price pages. Times are Pacific, as stamped by the collector.</li>
         <li>These are list prices, not quotes and not investment advice. Regions, interconnects, and terms differ between providers.</li>
       </ul>

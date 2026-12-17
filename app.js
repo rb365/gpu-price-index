@@ -1,14 +1,19 @@
 import {
+  BENCHMARKS,
   WINDOWS,
   addDays,
   benchmarkQuotes,
   buildModel,
   describeChange,
+  describeGroupChange,
   fetchSortKey,
+  formatAvg,
   formatDay,
   formatDayCompact,
   formatUsd,
   formatUtc,
+  groupAverage,
+  groupHistory,
   latestFetchRows,
   numberOrNull,
   parseCsv,
@@ -24,7 +29,10 @@ const SPARK = { narrow: { width: 96, height: 30 }, wide: { width: 150, height: 3
 // A sparkline is never scaled tighter than this share of its price, so a 1% wobble stays small.
 const MIN_RANGE = 0.1;
 
-const state = { vs: null, open: new Set() };
+const VIEW_KEY = "gpu-index-view";
+
+// gpus: the GPUs shown, or null for all. closed: GPU groups folded to their header.
+const state = { vs: null, open: new Set(), gpus: null, closed: new Set() };
 const wide = window.matchMedia("(min-width: 720px)");
 let model = null;
 let manifest = null;
@@ -66,17 +74,43 @@ function safeHttpUrl(raw) {
   }
 }
 
-/* ---------- URL state ---------- */
+/* ---------- view state ---------- */
+
+function gpuList(raw) {
+  const list = [].concat(raw || []).flatMap((item) => String(item).split(",")).map((item) => item.trim().toUpperCase());
+  const known = BENCHMARKS.filter((family) => list.includes(family));
+  return known.length && known.length < BENCHMARKS.length ? new Set(known) : null;
+}
 
 function readState() {
-  const vs = new URLSearchParams(location.search).get("vs");
+  const params = new URLSearchParams(location.search);
+  const vs = params.get("vs");
   state.vs = SWITCH.includes(vs) ? vs : null;
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") || {};
+  } catch {
+    saved = {};
+  }
+  state.gpus = params.has("gpu") ? gpuList(params.get("gpu")) : gpuList(saved.gpus);
+  state.closed = new Set(BENCHMARKS.filter((family) => [].concat(saved.closed || []).includes(family)));
+}
+
+// The filter is in the URL so a link can be shared; filter and folded groups are also kept on this device.
+function saveView() {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ gpus: state.gpus ? [...state.gpus] : null, closed: [...state.closed] }));
+  } catch {
+    // Private mode or storage disabled: the view just isn't remembered.
+  }
 }
 
 function syncUrl() {
   const url = new URL(location.href);
   if (state.vs === defaultWindow()) url.searchParams.delete("vs");
   else url.searchParams.set("vs", state.vs);
+  if (state.gpus) url.searchParams.set("gpu", [...state.gpus].join(","));
+  else url.searchParams.delete("gpu");
   const next = url.pathname + url.search + url.hash;
   if (next !== location.pathname + location.search + location.hash) history.replaceState(null, "", next);
 }
@@ -171,14 +205,17 @@ function priceNode(value) {
 }
 
 // "▼ 4.2% cheaper than 1 week ago (was $3.5912 on 9 Dec)". The words carry the direction; the arrow repeats it.
-function changeLine(comparison, window, tag = "span") {
-  const d = describeChange(comparison, window, { firstDate: firstDate(), refDate: model.latestDate });
+function changeNode(d, tag = "span") {
   const node = el(tag, { class: `chg ${d.direction}` });
   if (d.arrow) node.append(el("span", { class: "chg-arrow", "aria-hidden": "true", text: d.arrow }));
   node.append(el("strong", { text: d.main }));
   if (d.vs) node.append(` ${d.vs}`);
   if (d.was) node.append(" ", el("span", { class: "chg-was", text: `(${d.was})` }));
   return node;
+}
+
+function changeLine(comparison, window, tag = "span") {
+  return changeNode(describeChange(comparison, window, { firstDate: firstDate(), refDate: model.latestDate }), tag);
 }
 
 function historyStats(points) {
@@ -230,32 +267,34 @@ function drawLine(svg, points, x, y, cls, from = 0) {
   for (const [cx, cy] of dots) svg.append(svgEl("circle", { cx, cy, r: 1.6, class: `${cls} dot` }));
 }
 
-function sparkLabel(quote, points) {
+function historyLabel(points, { subject = "Price history", format = formatUsd } = {}) {
   const { low, high, missing } = historyStats(points);
   const span = `${formatDay(points[0].date, { short: true })} to ${formatDay(points.at(-1).date, { short: true })}`;
-  if (!low) return `No price listed from ${span}.`;
+  if (!low) return `${subject}, ${span}: no price listed.`;
+  const priced = points.length - missing;
+  if (priced === 1) return `${subject}: only ${formatDay(low.date, { short: true })} so far, ${format(low.value)}.`;
   const range = low.value === high.value
-    ? `${formatUsd(low.value)} throughout`
-    : `low ${formatUsd(low.value)} on ${formatDayCompact(low.date, model.latestDate)}, high ${formatUsd(high.value)} on ${formatDayCompact(high.date, model.latestDate)}`;
-  const gaps = missing ? `, no price on ${missing} ${missing === 1 ? "day" : "days"}` : "";
-  return `Price history ${span}: ${range}${gaps}.`;
+    ? `${format(low.value)} throughout`
+    : `low ${format(low.value)} on ${formatDayCompact(low.date, model.latestDate)}, high ${format(high.value)} on ${formatDayCompact(high.date, model.latestDate)}`;
+  const gaps = missing ? `, no value on ${missing} ${missing === 1 ? "day" : "days"}` : "";
+  return `${subject}, ${span}: ${range}${gaps}.`;
 }
 
-function sparkline(quote, comparison) {
+// thenDate gets a ring; with a direction, the stretch since thenDate is drawn in that direction's colour.
+function sparkline(points, { label, thenDate, direction = null }) {
   const size = wide.matches ? SPARK.wide : SPARK.narrow;
   const box = el("span", { class: "spark-box", style: `width:${size.width}px;height:${size.height}px` });
   if (!historyReady) {
     box.classList.add("pending");
     return box;
   }
-  const points = model.pointsFor(quote.id);
   const svg = svgEl("svg", {
     class: "spark",
     width: size.width,
     height: size.height,
     viewBox: `0 0 ${size.width} ${size.height}`,
     role: "img",
-    "aria-label": sparkLabel(quote, points),
+    "aria-label": label,
   });
   const pad = 3.5;
   const y = scaleFor(points, pad, size.height - pad);
@@ -267,11 +306,9 @@ function sparkline(quote, comparison) {
   const step = points.length > 1 ? (size.width - pad * 2) / (points.length - 1) : 0;
   const x = (i) => (points.length > 1 ? pad + i * step : size.width / 2);
   drawLine(svg, points, x, y, "spark-line");
-  const thenIndex = points.findIndex((point) => point.date === comparison.thenDate);
+  const thenIndex = points.findIndex((point) => point.date === thenDate);
   if (thenIndex >= 0 && points[thenIndex].value != null) {
-    if (comparison.status === "cheaper" || comparison.status === "pricier") {
-      drawLine(svg, points, x, y, `spark-since ${comparison.status}`, thenIndex);
-    }
+    if (direction) drawLine(svg, points, x, y, `spark-since ${direction}`, thenIndex);
     svg.append(svgEl("circle", { cx: x(thenIndex), cy: y(points[thenIndex].value), r: 2.6, class: "spark-then" }));
   }
   const last = points.at(-1);
@@ -280,17 +317,27 @@ function sparkline(quote, comparison) {
   return box;
 }
 
+function quoteSparkline(quote, comparison) {
+  if (!historyReady) return sparkline([], {});
+  const points = model.pointsFor(quote.id);
+  const moved = comparison.status === "cheaper" || comparison.status === "pricier";
+  return sparkline(points, { label: historyLabel(points), thenDate: comparison.thenDate, direction: moved ? comparison.status : null });
+}
+
 /* ---------- table ---------- */
+
+function visibleCards() {
+  return benchmarkQuotes(model).filter((card) => !state.gpus || state.gpus.has(card.family));
+}
 
 function renderTable() {
   const root = document.getElementById("prices");
   root.removeAttribute("aria-busy");
   const window = currentWindow();
-  const cards = benchmarkQuotes(model);
   const table = el("table", { class: "prices", role: "table" });
   table.append(el("caption", {
     class: "sr-only",
-    text: `Cloud GPU prices in US dollars per GPU-hour on ${formatDay(model.latestDate)}, grouped by GPU, with the change since ${window.ago} and each row’s daily price history. Each row has a button that shows details and a larger chart.`,
+    text: `Cloud GPU prices in US dollars per GPU-hour on ${formatDay(model.latestDate)}, grouped by GPU, with the change since ${window.ago} and each row’s daily price history. Each GPU heading shows the average price and can fold its rows away; each row has a button that shows details and a larger chart.`,
   }));
   table.append(el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, [
     el("th", { scope: "col", role: "columnheader", class: "name", text: "Provider and pricing" }),
@@ -298,16 +345,117 @@ function renderTable() {
     el("th", { scope: "col", role: "columnheader", class: "chg-h", text: `Change vs ${window.ago}` }),
     el("th", { scope: "col", role: "columnheader", class: "spark-h", text: `Since ${formatDayCompact(firstDate(), model.latestDate)}` }),
   ])));
-  for (const card of cards) {
-    const body = el("tbody", { role: "rowgroup", class: "group" });
-    body.append(el("tr", { role: "row", class: "group-h" }, el("th", { colspan: 4, scope: "rowgroup", role: "rowheader", id: `g-${card.family}` }, [
-      card.family,
-      el("span", { class: "blurb", text: FAMILY_BLURB[card.family] || "" }),
-    ])));
-    for (const quote of card.quotes) body.append(...quoteRows(quote, window));
-    table.append(body);
+  for (const card of visibleCards()) {
+    const closed = state.closed.has(card.family);
+    table.append(groupHead(card, window, closed));
+    const rows = el("tbody", { role: "rowgroup", class: "group-rows", id: `g-rows-${card.family}` });
+    for (const quote of card.quotes) rows.append(...quoteRows(quote, window));
+    rows.hidden = closed;
+    table.append(rows);
   }
   root.replaceChildren(table);
+}
+
+function avgNode(text) {
+  const label = el("span", { class: "avg-label", text: "avg" });
+  if (!text) return [label, " ", priceNode(null)];
+  const decimals = text.split(".")[1]?.length ?? 0;
+  const node = el("span", { class: "px", text });
+  if (decimals < 4) node.append(el("span", { class: "pad", "aria-hidden": "true", text: "0".repeat(4 - decimals) }));
+  return [label, " ", node];
+}
+
+function groupSparkline(card, group) {
+  if (!historyReady) return sparkline([], {});
+  const points = groupHistory(model, card);
+  const moved = (group.status === "cheaper" || group.status === "pricier") && group.same === group.count;
+  return sparkline(points, {
+    label: historyLabel(points, { subject: `Average of today’s ${group.count} ${card.family} quotes`, format: (value) => formatAvg(value) }),
+    thenDate: group.thenDate,
+    direction: moved ? group.status : null,
+  });
+}
+
+// "avg $5.12 · ▼ 3.1% cheaper than 1 week ago (was $5.28)". Stays visible when the group is folded.
+function groupHead(card, window, closed) {
+  const group = groupAverage(card, window.id);
+  const d = describeGroupChange(group, window, { firstDate: firstDate(), refDate: model.latestDate });
+  const toggle = el("button", {
+    type: "button",
+    class: "g-btn",
+    id: `g-${card.family}`,
+    "aria-expanded": closed ? "false" : "true",
+    "aria-controls": `g-rows-${card.family}`,
+  }, [
+    el("span", { class: "chev", "aria-hidden": "true", text: "›" }),
+    el("span", { class: "g-name", text: card.family }),
+    el("span", { class: "blurb", text: FAMILY_BLURB[card.family] || "" }),
+  ]);
+  toggle.addEventListener("click", () => toggleGroup(card.family));
+  const quotes = `${group.count} ${group.count === 1 ? "quote" : "quotes"}`;
+  return el("tbody", { role: "rowgroup", class: "group-head" }, el("tr", { role: "row", class: closed ? "group-h closed" : "group-h" },
+    el("th", { colspan: 4, scope: "rowgroup", role: "rowheader", class: "g-cell" }, [
+      el("span", { class: "g-title" }, [toggle, el("span", { class: "g-meta", text: group.count ? `avg of ${quotes}` : "no prices today" })]),
+      el("span", { class: "g-avg" }, avgNode(d.level)),
+      el("span", { class: "g-chg" }, changeNode(d)),
+      el("span", { class: "g-spark" }, groupSparkline(card, group)),
+    ])));
+}
+
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+function toggleGroup(family) {
+  const closing = !state.closed.has(family);
+  if (closing) state.closed.add(family);
+  else state.closed.delete(family);
+  saveView();
+  const button = document.getElementById(`g-${family}`);
+  button.setAttribute("aria-expanded", closing ? "false" : "true");
+  button.closest(".group-h").classList.toggle("closed", closing);
+  fold(document.getElementById(`g-rows-${family}`), closing);
+}
+
+// Animates from whatever height the rows have right now, so a second tap mid-animation reverses smoothly.
+function fold(node, closing) {
+  const from = node.hidden ? 0 : node.getBoundingClientRect().height;
+  for (const animation of node.getAnimations?.() ?? []) animation.cancel();
+  node.hidden = false;
+  if (!closing) redrawOpenCharts();
+  const to = closing ? 0 : node.scrollHeight;
+  if (reduceMotion.matches || !node.animate) {
+    node.hidden = closing;
+    return;
+  }
+  node.style.overflow = "hidden";
+  const animation = node.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 220, easing: "ease-out" });
+  animation.onfinish = () => {
+    node.style.overflow = "";
+    node.hidden = closing;
+  };
+}
+
+function renderFilters() {
+  for (const button of document.querySelectorAll("#filters [data-gpu]")) {
+    const gpu = button.dataset.gpu;
+    const on = gpu === "all" ? !state.gpus : Boolean(state.gpus?.has(gpu));
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+// From "All", a GPU chip shows only that GPU; further chips add to or remove from the selection.
+function setFilter(gpu) {
+  if (gpu === "all") {
+    state.gpus = null;
+  } else {
+    const next = new Set(state.gpus || []);
+    if (next.has(gpu)) next.delete(gpu);
+    else next.add(gpu);
+    state.gpus = gpuList([...next]);
+  }
+  saveView();
+  renderFilters();
+  renderTable();
+  syncUrl();
 }
 
 function detailId(quote) {
@@ -333,7 +481,7 @@ function quoteRows(quote, window) {
     el("th", { scope: "row", role: "rowheader", class: "name" }, toggle),
     el("td", { role: "cell", class: "px-c" }, priceNode(quote.price)),
     el("td", { role: "cell", class: "chg-c" }, changeLine(comparison, window)),
-    el("td", { role: "cell", class: "spark-c" }, sparkline(quote, comparison)),
+    el("td", { role: "cell", class: "spark-c" }, quoteSparkline(quote, comparison)),
   ]);
   if (!open) return [row];
   return [row, detailRow(quote, window, id)];
@@ -395,7 +543,7 @@ function drawBig(box, readout, quote, comparison) {
     viewBox: `0 0 ${width} ${height}`,
     role: "img",
     tabindex: 0,
-    "aria-label": `${quote.provider} ${quote.family} ${quote.billingLabel.toLowerCase()}. ${sparkLabel(quote, points)} Use the left and right arrow keys to read each day.`,
+    "aria-label": `${quote.provider} ${quote.family} ${quote.billingLabel.toLowerCase()}. ${historyLabel(points)} Use the left and right arrow keys to read each day.`,
   });
   box.replaceChildren(svg);
   const latestIndex = points.length - 1;
@@ -509,6 +657,7 @@ function renderMeta() {
 
 function redrawOpenCharts() {
   for (const row of document.querySelectorAll("tr.detail")) {
+    if (row.closest("[hidden]")) continue;
     const quote = benchmarkQuotes(model).flatMap((card) => card.quotes).find((item) => item.id === row.querySelector(".big")?.dataset.id);
     if (quote) drawBig(row.querySelector(".big"), row.querySelector(".readout"), quote, quote.comparisons[currentWindow().id]);
   }
@@ -519,6 +668,10 @@ function boot() {
   for (const button of document.querySelectorAll("#bar [data-window]")) {
     button.addEventListener("click", () => setWindow(button.dataset.window));
   }
+  for (const button of document.querySelectorAll("#filters [data-gpu]")) {
+    button.addEventListener("click", () => setFilter(button.dataset.gpu));
+  }
+  renderFilters();
   wide.addEventListener("change", () => model && renderTable());
   let lastWidth = 0;
   new ResizeObserver(([entry]) => {
