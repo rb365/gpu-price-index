@@ -41,8 +41,11 @@ import datetime as dt
 import os
 import json
 import re
+import statistics
+import urllib.parse
 import sys
 import html as htmlmod
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import requests
@@ -489,16 +492,45 @@ def fetch_aws_vantage(fetched: str) -> list[dict]:
 
 # ---------------------------------------------------------------------------
 # Additional sources (added Dec 2026): Oracle Cloud, RunPod Secure Cloud,
-# Crusoe, Vast.ai. All public and unauthenticated. Each request has a timeout.
+# Crusoe, Vast.ai. All public and unauthenticated. Each request uses TIMEOUT.
 # To add another source, write a fetch_<name>(fetched) -> list[dict] function
-# that raises on failure, and add ("Name", fetch_<name>) to EXTRA_SOURCES.
+# that raises on failure, and add ("Name", fetch_<name>) to SOURCES.
 # ---------------------------------------------------------------------------
 
-NEW_SOURCE_TIMEOUT = 30
+
+class PartialSourceError(RuntimeError):
+    """A source loaded some rows, but something was missing or failed.
+
+    main() keeps ``rows`` and exits with status 2.
+    """
+
+    def __init__(self, message: str, rows: list):
+        super().__init__(message)
+        self.rows = rows
 
 
-def _fmt2(v: float) -> str:
-    return f"{v:.2f}"
+def _fmt_price(value) -> str:
+    """Format a published price without dropping decimals, with at least 2 places."""
+    d = Decimal(str(value))
+    text = format(d, "f")
+    if "." not in text:
+        return text + ".00"
+    whole, frac = text.split(".", 1)
+    frac = frac.rstrip("0")
+    if len(frac) < 2:
+        frac = frac.ljust(2, "0")
+    return f"{whole}.{frac}"
+
+
+def _missing_targets(source: str, rows: list[dict], expected: list[str], present: set) -> list[dict]:
+    """Raise when a target SKU is absent: PartialSourceError if some rows exist."""
+    missing = [s for s in expected if s not in present]
+    if not missing:
+        return rows
+    msg = f"{source}: target SKU(s) missing: " + ", ".join(missing)
+    if not rows:
+        raise RuntimeError(msg)
+    raise PartialSourceError(msg, rows)
 
 
 def fetch_oracle(fetched: str) -> list[dict]:
@@ -519,44 +551,54 @@ def fetch_oracle(fetched: str) -> list[dict]:
     ]
     by_name: dict = {}
     for it in items:
-        by_name.setdefault((it.get("displayName") or "").strip(), []).append(it)
+        if isinstance(it, dict):
+            by_name.setdefault((it.get("displayName") or "").strip(), []).append(it)
     rows = []
+    present = set()
     for gpu, name in wanted:
-        matches = by_name.get(name) or []
-        price = None
-        part = ""
-        for it in matches:
+        found = []  # (partNumber, Decimal price)
+        for it in by_name.get(name) or []:
             if (it.get("metricName") or "") != "GPU Per Hour":
                 continue
             for loc in it.get("currencyCodeLocalizations") or []:
-                if loc.get("currencyCode") != "USD":
+                if not isinstance(loc, dict) or loc.get("currencyCode") != "USD":
                     continue
                 for p in loc.get("prices") or []:
-                    if p.get("model") == "PAY_AS_YOU_GO" and p.get("value") is not None:
-                        price = float(p["value"])
-                        part = it.get("partNumber") or ""
-        if price is None or price <= 0:
-            continue  # not listed: leave a gap, write no row
+                    if isinstance(p, dict) and p.get("model") == "PAY_AS_YOU_GO" and p.get("value") is not None:
+                        try:
+                            found.append((it.get("partNumber") or "", Decimal(str(p["value"]))))
+                        except InvalidOperation:
+                            raise RuntimeError(f"Oracle: unparseable price for {name}: {p['value']!r}")
+        sku = f"Oracle Cloud {gpu}"
+        if not found:
+            continue  # not listed: gap (reported as a missing target below)
+        if len({price for _, price in found}) > 1:
+            raise RuntimeError(
+                f"Oracle: conflicting duplicate entries for {name!r}: "
+                + ", ".join(f"{part}={price}" for part, price in found)
+            )
+        part, price = found[0]
+        if price <= 0:
+            continue
+        present.add(sku)
         rows.append(
             row(
                 fetched_at_pt=fetched,
                 provider="Oracle",
-                sku=f"Oracle Cloud {gpu}",
+                sku=sku,
                 gpu_count="",
                 billing="pay-as-you-go list, per GPU-hour",
-                price_usd_per_gpu_hour=_fmt2(price),
+                price_usd_per_gpu_hour=_fmt_price(price),
                 price_usd_per_instance_hour="",
                 source_url=url,
                 notes=f"partNumber={part}; displayName={name}; api_lastUpdated={data.get('lastUpdated')}",
             )
         )
-    if not rows:
-        raise RuntimeError("Oracle: no GPU pay-as-you-go prices found in price list")
-    return rows
+    return _missing_targets("Oracle", rows, [f"Oracle Cloud {g}" for g, _ in wanted], present)
 
 
 RUNPOD_GQL = "https://api.runpod.io/graphql"
-RUNPOD_QUERY = "query { gpuTypes { id displayName memoryInGb securePrice communityPrice } }"
+RUNPOD_QUERY = "query { gpuTypes { id memoryInGb secureCloud securePrice } }"
 
 
 def fetch_runpod(fetched: str) -> list[dict]:
@@ -565,16 +607,18 @@ def fetch_runpod(fetched: str) -> list[dict]:
         RUNPOD_GQL,
         json={"query": RUNPOD_QUERY},
         headers={"User-Agent": UA, "Content-Type": "application/json", "Accept": "application/json"},
-        timeout=NEW_SOURCE_TIMEOUT,
+        timeout=TIMEOUT,
     )
     r.raise_for_status()
     data = r.json()
+    if not isinstance(data, dict):
+        raise RuntimeError("RunPod: unexpected GraphQL shape")
     if data.get("errors"):
         raise RuntimeError(f"RunPod: GraphQL errors {data['errors']}")
     gpus = (data.get("data") or {}).get("gpuTypes")
     if not isinstance(gpus, list):
         raise RuntimeError("RunPod: unexpected GraphQL shape")
-    by_id = {g.get("id"): g for g in gpus}
+    by_id = {g.get("id"): g for g in gpus if isinstance(g, dict)}
     # RunPod id -> our stable SKU label. Secure Cloud only; Community Cloud is not shown.
     wanted = [
         ("NVIDIA H100 80GB HBM3", "NVIDIA H100 SXM"),
@@ -583,19 +627,25 @@ def fetch_runpod(fetched: str) -> list[dict]:
         ("NVIDIA B300 SXM6 AC", "NVIDIA B300"),
     ]
     rows = []
+    present = set()
+    skipped = []
     for rid, sku in wanted:
         g = by_id.get(rid)
         if not g:
+            continue
+        if g.get("secureCloud") is not True:
+            skipped.append(f"{sku} (secureCloud={g.get('secureCloud')!r})")
             continue
         p = g.get("securePrice")
         if p is None:
             continue
         try:
-            p = float(p)
-        except (TypeError, ValueError):
+            price = Decimal(str(p))
+        except InvalidOperation:
             continue
-        if p <= 0:  # RunPod uses 0 when the GPU is not offered in Secure Cloud
+        if price <= 0:  # 0 means not offered
             continue
+        present.add(sku)
         rows.append(
             row(
                 fetched_at_pt=fetched,
@@ -603,75 +653,146 @@ def fetch_runpod(fetched: str) -> list[dict]:
                 sku=sku,
                 gpu_count="",
                 billing="on-demand list, Secure Cloud, per GPU-hour",
-                price_usd_per_gpu_hour=_fmt2(p),
+                price_usd_per_gpu_hour=_fmt_price(price),
                 price_usd_per_instance_hour="",
                 source_url="https://www.runpod.io/pricing",
-                notes=f"runpod_id={rid}; memory_GB={g.get('memoryInGb')}; via {RUNPOD_GQL} (Secure Cloud on-demand)",
+                notes=f"runpod_id={rid}; memory_GB={g.get('memoryInGb')}; secureCloud=true; via {RUNPOD_GQL} (Secure Cloud on-demand)",
             )
         )
-    if not rows:
-        raise RuntimeError("RunPod: no Secure Cloud prices for H100/H200/B200/B300")
-    return rows
+    if skipped:
+        print("RunPod: skipped, not in Secure Cloud: " + ", ".join(skipped), file=sys.stderr)
+    return _missing_targets("RunPod", rows, [s for _, s in wanted], present)
+
+
+def _crusoe_item_ids(el) -> set:
+    """Webflow CMS itemIds referenced by an element or its descendants."""
+    ids = set()
+    nodes = [el] + el.find_all(attrs={"data-wf-cms-context": True})
+    for node in nodes:
+        raw = node.get("data-wf-cms-context") if hasattr(node, "get") else None
+        if not raw:
+            continue
+        try:
+            ctx = json.loads(urllib.parse.unquote(raw))
+        except (ValueError, TypeError):
+            continue
+        for c in ctx if isinstance(ctx, list) else []:
+            if isinstance(c, dict) and c.get("itemId"):
+                ids.add(c["itemId"])
+    return ids
+
+
+def _crusoe_sort_key(el):
+    """Sort key used by Crusoe's page script: items with data-sort-order first
+    (numeric ascending), then items without, alphabetical by data-sort-name."""
+    raw = (el.get("data-sort-order") or "").strip()
+    try:
+        order = float(raw)
+    except ValueError:
+        order = None
+    return (order is None, order if order is not None else 0.0, (el.get("data-sort-name") or "").strip())
+
+
+CRUSOE_WANTED = [
+    # data-sort-name, expected form-factor tag, our SKU label
+    ("NVIDIA H100", "HGX", "NVIDIA H100 HGX"),
+    ("NVIDIA H200", "HGX", "NVIDIA H200 HGX"),
+    ("NVIDIA B200", "HGX", "NVIDIA B200 HGX"),
+    ("NVIDIA B300", "HGX", "NVIDIA B300 HGX"),
+    ("NVIDIA GB200", "NVL72", "NVIDIA GB200 NVL72"),
+    ("NVIDIA GB300", "NVL72", "NVIDIA GB300 NVL72"),
+]
 
 
 def fetch_crusoe(fetched: str) -> list[dict]:
     """Crusoe GPU instances on-demand price per GPU-hour, from the pricing page HTML."""
     url = "https://www.crusoe.ai/cloud/pricing"
     soup = BeautifulSoup(get(url).text, "html.parser")
-    names = prices = None
-    for block in soup.select(".pricing-item"):
-        lists = block.select(".w-dyn-items")
-        name_lists = [l for l in lists if l.select("[data-sort-name]")]
-        price_lists = [l for l in lists if l.select(".gpu-row")]
-        if name_lists and price_lists:
-            names = name_lists[0].find_all(recursive=False)
-            prices = price_lists[0].select(".gpu-row")
+    heading = soup.find(
+        lambda t: t.name in ("h1", "h2", "h3", "h4")
+        and re.sub(r"\s+", " ", t.get_text(" ", strip=True)).lower() == "gpu instances pricing"
+    )
+    if heading is None:
+        raise RuntimeError('Crusoe: "GPU instances pricing" section not found on ' + url)
+    block = None
+    for cand in heading.find_all_next(class_="pricing-item"):
+        lists = cand.select(".w-dyn-items")
+        if any(l.select("[data-sort-name]") for l in lists) and any(l.select(".gpu-row") for l in lists):
+            block = cand
             break
+    if block is None:
+        raise RuntimeError("Crusoe: GPU pricing block not found after 'GPU instances pricing' on " + url)
+    container = block.parent.parent if block.parent is not None else None
+    header = container.select_one(".pricing-table-heading") if container is not None else None
+    header_cols = (
+        [re.sub(r"\s+", " ", h.get_text(" ", strip=True)) for h in header.find_all(recursive=False)]
+        if header is not None
+        else []
+    )
+    if len(header_cols) < 2 or header_cols[1].lower() != "on-demand":
+        raise RuntimeError(f"Crusoe: expected an 'On-demand' price column, found header {header_cols!r}")
+    lists = block.select(".w-dyn-items")
+    name_list = next(l for l in lists if l.select("[data-sort-name]"))
+    price_list = next(l for l in lists if l.select(".gpu-row"))
+    names = name_list.find_all(recursive=False)
+    prices = price_list.select(".gpu-row")
     if not names or not prices:
-        raise RuntimeError("Crusoe: GPU pricing block not found on " + url)
+        raise RuntimeError("Crusoe: GPU pricing block is empty on " + url)
     if len(names) != len(prices):
         raise RuntimeError(
             f"Crusoe: {len(names)} GPU names but {len(prices)} price cells; layout changed"
         )
-    wanted = {
-        "NVIDIA H100": "NVIDIA H100 HGX",
-        "NVIDIA H200": "NVIDIA H200 HGX",
-        "NVIDIA B200": "NVIDIA B200 HGX",
-        "NVIDIA B300": "NVIDIA B300 HGX",
-        "NVIDIA GB200": "NVIDIA GB200 NVL72",
-        "NVIDIA GB300": "NVIDIA GB300 NVL72",
-    }
+    # The page script re-sorts lists that carry sort attributes; the price list has none.
+    if any(p.has_attr("data-sort-order") or p.has_attr("data-sort-name") for p in prices):
+        raise RuntimeError("Crusoe: price list now carries sort attributes; pairing may change")
+    names = sorted(names, key=_crusoe_sort_key)
+
     rows = []
-    seen = set()
+    present = set()
     for n, p in zip(names, prices):
         name = (n.get("data-sort-name") or "").strip()
-        if name not in wanted or name in seen:
+        targets = [w for w in CRUSOE_WANTED if w[0] == name]
+        if not targets:
             continue
-        seen.add(name)
-        raw = re.sub(r"\s+", " ", p.get_text(" ", strip=True))
         tags = [t.get_text(" ", strip=True) for t in n.select(".pricing-tag")]
-        price = parse_money(raw) if raw.startswith("$") else None
-        if price is not None and "GPU-hr" not in raw:
-            raise RuntimeError(f"Crusoe: {name} price not per GPU-hour: {raw!r}")
+        match = [w for w in targets if w[1] in tags]
+        if not match:
+            continue  # same GPU name, different form factor (e.g. PCIe)
+        _, _, sku = match[0]
+        if sku in present:
+            raise RuntimeError(f"Crusoe: {sku} listed twice")
+        n_ids, p_ids = _crusoe_item_ids(n), _crusoe_item_ids(p)
+        if n_ids and p_ids and not (n_ids & p_ids):
+            raise RuntimeError(
+                f"Crusoe: CMS item mismatch for {sku}: name {sorted(n_ids)} vs price {sorted(p_ids)}"
+            )
+        raw = re.sub(r"\s+", " ", p.get_text(" ", strip=True))
+        if "contact" in raw.lower():
+            price_text = ""
+        else:
+            m = re.fullmatch(r"\$\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*/?\s*GPU-hr", raw)
+            if not m:
+                raise RuntimeError(f"Crusoe: unexpected price cell for {sku}: {raw!r}")
+            price_text = _fmt_price(Decimal(m.group(1).replace(",", "")))
+        present.add(sku)
+        label = " ".join([name] + [t for t in tags if t])
         rows.append(
             row(
                 fetched_at_pt=fetched,
                 provider="Crusoe",
-                sku=wanted[name],
+                sku=sku,
                 gpu_count="",
                 billing="on-demand list, per GPU-hour",
-                price_usd_per_gpu_hour="" if price is None else _fmt2(price),
+                price_usd_per_gpu_hour=price_text,
                 price_usd_per_instance_hour="",
                 source_url=url,
-                notes=f"page_name={name} {' '.join(tags)}; on-demand_raw={raw}"
-                + ("" if price is not None else "; price not listed (blank)"),
+                notes=f"page_name={label}; on-demand_raw={raw}"
+                + ("" if price_text else "; price not listed (blank)"),
             )
         )
-    if not rows:
-        raise RuntimeError("Crusoe: no target GPU rows parsed from " + url)
-    if all(r["price_usd_per_gpu_hour"] == "" for r in rows):
+    if rows and all(r["price_usd_per_gpu_hour"] == "" for r in rows):
         raise RuntimeError("Crusoe: target GPUs found but none had a price; layout may have changed")
-    return rows
+    return _missing_targets("Crusoe", rows, [w[2] for w in CRUSOE_WANTED], present)
 
 
 VAST_BUNDLES = "https://console.vast.ai/api/v0/bundles/"
@@ -683,29 +804,35 @@ VAST_GPUS = [
     ("GB200", "NVIDIA GB200"),
     ("GB300", "NVIDIA GB300"),
 ]
+VAST_SERVER_CAP = 64  # the API returns at most 64 offers and still says truncated=false
+
+
+def vast_query(gpu_name: str) -> dict:
+    return {
+        "gpu_name": {"eq": gpu_name},
+        "rentable": {"eq": True},
+        "verified": {"eq": True},
+        "type": "on-demand",
+        "order": [["dph_total", "asc"]],
+        "limit": 200,
+    }
 
 
 def fetch_vast(fetched: str) -> list[dict]:
-    """Vast.ai marketplace: median on-demand offer price (dph_total) / GPUs, per GPU.
+    """Vast.ai marketplace median of verified, rentable, on-demand offers, per GPU-hour.
 
-    Vast.ai is a marketplace of independent hosts, so this is a median across
-    live rentable on-demand offers, not a list price. The offer count is in notes.
-    A GPU with no offers gets no row (gap). If every query fails, raises.
+    Vast.ai is a marketplace of independent hosts, so this is a median, not a
+    list price. Only verified hosts are used. One machine can appear as several
+    offers (1x, 2x, 4x, 8x slices); offers are collapsed by machine_id, keeping
+    the lowest per-GPU price, and the median is taken across machines.
+    notes records "offers=N; machines=M". A GPU with no qualifying offers gets
+    no row (gap).
     """
-    import statistics
-    import urllib.parse
-
     rows = []
+    present = set()
     failures = []
     for gpu_name, sku in VAST_GPUS:
-        q = {
-            "gpu_name": {"eq": gpu_name},
-            "rentable": {"eq": True},
-            "type": "on-demand",
-            "order": [["dph_total", "asc"]],
-            "limit": 200,
-        }
-        url = VAST_BUNDLES + "?q=" + urllib.parse.quote(json.dumps(q))
+        url = VAST_BUNDLES + "?q=" + urllib.parse.quote(json.dumps(vast_query(gpu_name)))
         try:
             data = get(url).json()
             offers = data.get("offers") if isinstance(data, dict) else None
@@ -714,25 +841,46 @@ def fetch_vast(fetched: str) -> list[dict]:
         except Exception as e:
             failures.append(f"{gpu_name}: {e}")
             continue
-        per_gpu = []
-        for o in offers:
-            if o.get("gpu_name") != gpu_name:
+        kept = 0
+        by_machine: dict = {}
+        for idx, o in enumerate(offers):
+            if not isinstance(o, dict) or o.get("gpu_name") != gpu_name:
                 continue
             if o.get("is_bid"):
                 continue  # interruptible/bid offer, not on-demand
             if o.get("rentable") is False:
                 continue
+            if o.get("verification") != "verified":
+                continue  # drops unverified and deverified hosts
             try:
                 n = int(o.get("num_gpus") or 0)
-                total = float(o.get("dph_total"))
-            except (TypeError, ValueError):
+                total = Decimal(str(o.get("dph_total")))
+            except (TypeError, ValueError, InvalidOperation):
                 continue
             if n <= 0 or total <= 0:
                 continue
-            per_gpu.append(total / n)
-        if not per_gpu:
-            continue  # no offers: gap
-        med = statistics.median(per_gpu)
+            kept += 1
+            key = o.get("machine_id")
+            if key is None:
+                key = ("offer", o.get("id", idx))
+            per_gpu = total / n
+            if key not in by_machine or per_gpu < by_machine[key]:
+                by_machine[key] = per_gpu
+        if not by_machine:
+            continue  # no qualifying offers: gap
+        per_machine = sorted(by_machine.values())
+        med = statistics.median(per_machine)
+        notes = (
+            f"marketplace median per machine, verified rentable on-demand offers; "
+            f"offers={kept}; machines={len(per_machine)}; "
+            f"per-GPU price = offer dph_total / num_gpus (dph_total includes default storage); "
+            f"min={min(per_machine):.4f}; max={max(per_machine):.4f}"
+        )
+        if len(offers) >= VAST_SERVER_CAP:
+            notes += f"; possible cap: {len(offers)} offers returned (server returns at most {VAST_SERVER_CAP})"
+        if data.get("truncated"):
+            notes += "; truncated=true"
+        present.add(sku)
         rows.append(
             row(
                 fetched_at_pt=fetched,
@@ -743,33 +891,29 @@ def fetch_vast(fetched: str) -> list[dict]:
                 price_usd_per_gpu_hour=f"{med:.4f}",
                 price_usd_per_instance_hour="",
                 source_url=url,
-                notes=(
-                    f"marketplace median of {len(per_gpu)} rentable on-demand offers; "
-                    f"offer_count={len(per_gpu)}; per-GPU price = offer dph_total / num_gpus "
-                    f"(dph_total includes default storage); min={min(per_gpu):.4f}; max={max(per_gpu):.4f}"
-                    + ("; truncated=true" if data.get("truncated") else "")
-                ),
+                notes=notes,
             )
         )
-    if failures and not rows:
-        raise RuntimeError("Vast.ai: all queries failed: " + "; ".join(failures))
+    expected = [s for _, s in VAST_GPUS]
     if failures:
-        # Keep the GPUs that did load; report the source as partly failed (exit 2).
-        raise PartialSourceError("Vast.ai: partial failure: " + "; ".join(failures), rows)
-    if not rows:
-        raise RuntimeError("Vast.ai: no on-demand offers for any target GPU")
-    return rows
+        failed_note = "; ".join(failures)
+        if len(failures) == len(VAST_GPUS):
+            raise RuntimeError("Vast.ai: all queries failed: " + failed_note)
+        missing = [s for s in expected if s not in present]
+        msg = "Vast.ai: partial failure: " + failed_note
+        if missing:
+            msg += "; no row for: " + ", ".join(missing)
+        raise PartialSourceError(msg, rows)
+    return _missing_targets("Vast.ai", rows, expected, present)
 
 
-class PartialSourceError(RuntimeError):
-    """A source loaded some rows but at least one request failed."""
-
-    def __init__(self, message: str, rows: list):
-        super().__init__(message)
-        self.rows = rows
-
-
-EXTRA_SOURCES = [
+# Every source, in output order. To add a source, append ("Name", fetch_<name>).
+SOURCES = [
+    ("Lambda", fetch_lambda),
+    ("Nebius", fetch_nebius),
+    ("CoreWeave", fetch_coreweave),
+    ("Azure", fetch_azure_h100),
+    ("AWS", fetch_aws_vantage),
     ("Oracle", fetch_oracle),
     ("RunPod", fetch_runpod),
     ("Crusoe", fetch_crusoe),
@@ -860,13 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
 
     all_rows: list[dict] = []
     errors = []
-    for name, fn in [
-        ("Lambda", fetch_lambda),
-        ("Nebius", fetch_nebius),
-        ("CoreWeave", fetch_coreweave),
-        ("Azure", fetch_azure_h100),
-        ("AWS", fetch_aws_vantage),
-    ] + EXTRA_SOURCES:
+    for name, fn in SOURCES:
         try:
             part = fn(fetched)
             print(f"{name}: {len(part)} rows")
