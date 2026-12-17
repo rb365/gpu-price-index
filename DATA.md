@@ -28,7 +28,7 @@ Every data row has those 9 fields.
 | Column | Rule |
 | --- | --- |
 | `fetched_at_pt` | `YYYY-MM-DD HH:MM PST` or `YYYY-MM-DD HH:MM PDT`. PST is UTC−8, PDT is UTC−7. Every row in the file uses the same stamp. The date is the filename date. Use the Pacific date, not the UTC date. |
-| `provider` | `AWS`, `Azure`, `CoreWeave`, `Lambda`, or `Nebius` for the current collectors. A new name is allowed; the site will show it. |
+| `provider` | `AWS`, `Azure`, `CoreWeave`, `Lambda`, or `Nebius` for the original collectors, plus `Oracle`, `RunPod`, `Crusoe`, and `Vast.ai` once those sources are enabled. A new name is allowed; the site will show it. |
 | `sku` | The provider’s product name. Do not rename a SKU across days or its history splits. |
 | `gpu_count` | A non-negative integer, or empty when the source does not state a count. Do not write `0` for unknown. |
 | `billing` | Free text. Keep the phrases below stable so a series stays one series. The site treats text containing `low-priority` or `low priority` as low priority, else text containing `spot` as spot, else on-demand. |
@@ -46,6 +46,15 @@ Billing phrases in the current archive:
 - `pay-as-you-go Consumption, East US, Linux`
 - `spot Consumption, East US, Linux`
 - `low-priority Consumption, East US, Linux`
+
+Billing phrases added with the Oracle, RunPod, Crusoe, and Vast.ai sources:
+
+- `pay-as-you-go list, per GPU-hour` (Oracle)
+- `on-demand list, Secure Cloud, per GPU-hour` (RunPod Secure Cloud)
+- `on-demand list, per GPU-hour` (Crusoe; also used by Lambda and Nebius)
+- `on-demand marketplace median, per GPU-hour` (Vast.ai)
+
+Vast.ai is a marketplace of independent hosts. Its price is the median across verified machines of the on-demand offer price per GPU, not a list price. `notes` records `offers=N; machines=M`.
 
 Shape only — publish collected values, do not copy this sample over a real day:
 

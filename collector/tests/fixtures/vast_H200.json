@@ -1,0 +1,145 @@
+{
+ "offers": [
+  {
+   "id": 64386474,
+   "machine_id": 160101,
+   "gpu_name": "H200",
+   "num_gpus": 1,
+   "dph_total": 4.081432748538012,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 59485048,
+   "machine_id": 156720,
+   "gpu_name": "H200",
+   "num_gpus": 1,
+   "dph_total": 4.673245614035087,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 29522443,
+   "machine_id": 51172,
+   "gpu_name": "H200",
+   "num_gpus": 1,
+   "dph_total": 4.743859649122807,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 55289456,
+   "machine_id": 153117,
+   "gpu_name": "H200",
+   "num_gpus": 1,
+   "dph_total": 5.264269005847954,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64386468,
+   "machine_id": 160101,
+   "gpu_name": "H200",
+   "num_gpus": 2,
+   "dph_total": 8.160380116959065,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 63244321,
+   "machine_id": 159422,
+   "gpu_name": "H200",
+   "num_gpus": 2,
+   "dph_total": 9.212719298245615,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 59485046,
+   "machine_id": 156720,
+   "gpu_name": "H200",
+   "num_gpus": 2,
+   "dph_total": 9.344298245614034,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64386466,
+   "machine_id": 160101,
+   "gpu_name": "H200",
+   "num_gpus": 4,
+   "dph_total": 16.31827485380117,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 45379678,
+   "machine_id": 35021,
+   "gpu_name": "H200",
+   "num_gpus": 4,
+   "dph_total": 16.844298245614034,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 63244324,
+   "machine_id": 159422,
+   "gpu_name": "H200",
+   "num_gpus": 4,
+   "dph_total": 18.42324561403509,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 59485044,
+   "machine_id": 156720,
+   "gpu_name": "H200",
+   "num_gpus": 4,
+   "dph_total": 18.686403508771928,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 45686956,
+   "machine_id": 59481,
+   "gpu_name": "H200",
+   "num_gpus": 4,
+   "dph_total": 26.36293859649123,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 63244325,
+   "machine_id": 159422,
+   "gpu_name": "H200",
+   "num_gpus": 8,
+   "dph_total": 36.844298245614034,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 59227420,
+   "machine_id": 149683,
+   "gpu_name": "H200",
+   "num_gpus": 8,
+   "dph_total": 37.93482456140351,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  }
+ ],
+ "truncated": false
+}

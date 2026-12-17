@@ -1,0 +1,15 @@
+{
+ "offers": [
+  {
+   "id": 65248698,
+   "machine_id": 160189,
+   "gpu_name": "GB300",
+   "num_gpus": 1,
+   "dph_total": 9.065277777777778,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  }
+ ],
+ "truncated": false
+}

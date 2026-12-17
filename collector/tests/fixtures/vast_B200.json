@@ -1,0 +1,215 @@
+{
+ "offers": [
+  {
+   "id": 48796642,
+   "machine_id": 148764,
+   "gpu_name": "B200",
+   "num_gpus": 1,
+   "dph_total": 6.706944444444445,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 51575930,
+   "machine_id": 56219,
+   "gpu_name": "B200",
+   "num_gpus": 1,
+   "dph_total": 7.502083333333334,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 66268790,
+   "machine_id": 158422,
+   "gpu_name": "B200",
+   "num_gpus": 1,
+   "dph_total": 8.127777777777778,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64596579,
+   "machine_id": 137776,
+   "gpu_name": "B200",
+   "num_gpus": 1,
+   "dph_total": 9.635416666666666,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 65771982,
+   "machine_id": 160583,
+   "gpu_name": "B200",
+   "num_gpus": 2,
+   "dph_total": 14.554791666666667,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 51575922,
+   "machine_id": 56219,
+   "gpu_name": "B200",
+   "num_gpus": 2,
+   "dph_total": 15.002083333333335,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 66268783,
+   "machine_id": 158422,
+   "gpu_name": "B200",
+   "num_gpus": 2,
+   "dph_total": 16.252777777777776,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 57976888,
+   "machine_id": 145104,
+   "gpu_name": "B200",
+   "num_gpus": 2,
+   "dph_total": 17.502083333333335,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64596584,
+   "machine_id": 137776,
+   "gpu_name": "B200",
+   "num_gpus": 2,
+   "dph_total": 19.260416666666668,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 58977936,
+   "machine_id": 156229,
+   "gpu_name": "B200",
+   "num_gpus": 2,
+   "dph_total": 20.002083333333335,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 66268785,
+   "machine_id": 158422,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 32.50277777777778,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 51061763,
+   "machine_id": 137773,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 32.510416666666664,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 63418110,
+   "machine_id": 137769,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 34.95972222222222,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64678254,
+   "machine_id": 107972,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 34.96041666666666,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 57976893,
+   "machine_id": 145104,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 35.00208333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 58863720,
+   "machine_id": 156147,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 37.50208333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 58977939,
+   "machine_id": 156229,
+   "gpu_name": "B200",
+   "num_gpus": 4,
+   "dph_total": 40.00208333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 63418108,
+   "machine_id": 137769,
+   "gpu_name": "B200",
+   "num_gpus": 8,
+   "dph_total": 69.90972222222221,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 57976894,
+   "machine_id": 145104,
+   "gpu_name": "B200",
+   "num_gpus": 8,
+   "dph_total": 70.00208333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 58863719,
+   "machine_id": 156147,
+   "gpu_name": "B200",
+   "num_gpus": 8,
+   "dph_total": 75.00208333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 58177566,
+   "machine_id": 99252,
+   "gpu_name": "B200",
+   "num_gpus": 8,
+   "dph_total": 85.01041666666667,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  }
+ ],
+ "truncated": false
+}

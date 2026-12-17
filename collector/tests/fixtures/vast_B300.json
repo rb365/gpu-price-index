@@ -1,0 +1,85 @@
+{
+ "offers": [
+  {
+   "id": 65642271,
+   "machine_id": 160785,
+   "gpu_name": "B300",
+   "num_gpus": 1,
+   "dph_total": 9.378055555555555,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 62648720,
+   "machine_id": 157459,
+   "gpu_name": "B300",
+   "num_gpus": 1,
+   "dph_total": 10.603194444444444,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64098974,
+   "machine_id": 157287,
+   "gpu_name": "B300",
+   "num_gpus": 2,
+   "dph_total": 19.877083333333335,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 62648708,
+   "machine_id": 157459,
+   "gpu_name": "B300",
+   "num_gpus": 2,
+   "dph_total": 21.203194444444442,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 61353913,
+   "machine_id": 158333,
+   "gpu_name": "B300",
+   "num_gpus": 2,
+   "dph_total": 22.502777777777776,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 61583597,
+   "machine_id": 158152,
+   "gpu_name": "B300",
+   "num_gpus": 4,
+   "dph_total": 37.50208333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 66180801,
+   "machine_id": 160657,
+   "gpu_name": "B300",
+   "num_gpus": 8,
+   "dph_total": 76.00138888888887,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 65679880,
+   "machine_id": 160911,
+   "gpu_name": "B300",
+   "num_gpus": 8,
+   "dph_total": 76.00138888888887,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  }
+ ],
+ "truncated": false
+}

@@ -1,0 +1,205 @@
+{
+ "offers": [
+  {
+   "id": 64879170,
+   "machine_id": 33102,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 2.1622222222222223,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 66314716,
+   "machine_id": 150576,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 2.3355555555555556,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 34930664,
+   "machine_id": 38146,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 2.4026666666666667,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 63450303,
+   "machine_id": 147749,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 3.002222222222222,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 54871493,
+   "machine_id": 149805,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 3.0073777777777777,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64498837,
+   "machine_id": 160176,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 3.405333333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 61027254,
+   "machine_id": 59476,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 2,
+   "dph_total": 3.468888888888889,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 36551372,
+   "machine_id": 108977,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 3.540444444444444,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 41555537,
+   "machine_id": 140932,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 3.807555555555556,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 50189141,
+   "machine_id": 148471,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 3.8711111111111114,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64879171,
+   "machine_id": 33102,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 2,
+   "dph_total": 4.322222222222223,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 36346576,
+   "machine_id": 100511,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 1,
+   "dph_total": 4.4407407407407415,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 34930661,
+   "machine_id": 38146,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 2,
+   "dph_total": 4.802666666666666,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64498829,
+   "machine_id": 160176,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 2,
+   "dph_total": 6.8053333333333335,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 61027253,
+   "machine_id": 59476,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 4,
+   "dph_total": 6.935555555555556,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 36551371,
+   "machine_id": 108977,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 2,
+   "dph_total": 7.080444444444444,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 50189138,
+   "machine_id": 148471,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 2,
+   "dph_total": 7.7377777777777785,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64498835,
+   "machine_id": 160176,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 4,
+   "dph_total": 13.605333333333332,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 41555525,
+   "machine_id": 140932,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 4,
+   "dph_total": 15.207555555555556,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64498836,
+   "machine_id": 160176,
+   "gpu_name": "H100 SXM",
+   "num_gpus": 8,
+   "dph_total": 27.20533333333333,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  }
+ ],
+ "truncated": false
+}

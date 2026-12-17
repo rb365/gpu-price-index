@@ -1,0 +1,35 @@
+{
+ "offers": [
+  {
+   "id": 58221607,
+   "machine_id": 155015,
+   "gpu_name": "GB200",
+   "num_gpus": 1,
+   "dph_total": 9.385416666666666,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 58221604,
+   "machine_id": 155015,
+   "gpu_name": "GB200",
+   "num_gpus": 2,
+   "dph_total": 18.760416666666668,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  },
+  {
+   "id": 64977336,
+   "machine_id": 155012,
+   "gpu_name": "GB200",
+   "num_gpus": 4,
+   "dph_total": 37.510416666666664,
+   "verification": "verified",
+   "rentable": true,
+   "is_bid": false
+  }
+ ],
+ "truncated": false
+}
