@@ -11,7 +11,8 @@ The page is static. GitHub Pages serves this repository from the `main` branch, 
 One table, grouped by GPU (H100, H200, B200, B300). Each row is one provider’s flagship listing for that GPU and pricing type (on-demand, spot, spot average, low priority) with:
 
 - today’s price in US dollars per GPU-hour, with every decimal the source published and never rounded;
-- the change against 1 day, 1 week, or 1 month ago, written out with its direction and the earlier price and date, for example “▼ 2.8% cheaper than 1 week ago (was $3.5912 on 9 Dec)”. A missing day, row, or price says so instead of showing a number;
+- the change against 1 day, 1 week, 1 month (the default), 3 months, 6 months, or 1 year ago, written out with its direction and the earlier price and date, for example “▼ 2.8% cheaper than 1 week ago (was $3.5912 on 9 Dec)”. A missing day, row, or price says so instead of showing a number. Windows that reach back before the archive starts stay greyed out until the archive is old enough;
+- or the change against any day picked from the calendar button (`?vs=2026-11-30`). A day without a snapshot compares with the nearest earlier one and says so, for example “▼ 7.1% cheaper than 30 Nov, the nearest snapshot to 1 Dec (was $3.7573)”;
 - a sparkline of that row’s daily price since the archive began. Blank or missing days are breaks; nothing is interpolated.
 
 Each GPU heading shows the average of that GPU’s rows priced today (“avg of 8 quotes”), its change against the same window, and a small chart of the average. The change only averages rows priced on both days, and says “same 3 quotes” with both averages when that is fewer than today’s rows. The heading chart averages today’s rows on the days all of them had a price and leaves other days as gaps. Headings stay visible when a group is folded.
