@@ -31,6 +31,10 @@ data/snapshots/YYYY-MM-DD.csv
 
 A daily job can publish a day with the GitHub Contents API only — no clone and no build. Filenames, columns, blank prices, multiple fetches, and the request order are specified in [DATA.md](DATA.md).
 
+## How the data is collected
+
+The [`collector/`](collector/README.md) folder holds the scripts that gather the daily prices: `gpu_prices.py` reads the public pricing pages and APIs of Lambda, Nebius, CoreWeave and Azure, and AWS prices from Vantage's public instance list, and writes one CSV per Pacific day. `publish.py` uploads that file and the manifest with the GitHub Contents API, CSV first, as described in [DATA.md](DATA.md). Missing prices and failed sources stay blank; nothing is interpolated.
+
 ## Local preview
 
 From the repository root:
