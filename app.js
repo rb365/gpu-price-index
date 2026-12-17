@@ -25,7 +25,7 @@ import {
 const SWITCH = ["1d", "1w", "1m"];
 const DEFAULT_ORDER = ["1w", "1d", "1m"];
 const FAMILY_BLURB = { H100: "Hopper", H200: "Hopper", B200: "Blackwell", B300: "Blackwell Ultra" };
-const SPARK = { narrow: { width: 96, height: 30 }, wide: { width: 150, height: 32 } };
+const SPARK = { tiny: { width: 64, height: 30 }, narrow: { width: 88, height: 30 }, wide: { width: 150, height: 32 } };
 // A sparkline is never scaled tighter than this share of its price, so a 1% wobble stays small.
 const MIN_RANGE = 0.1;
 
@@ -34,6 +34,7 @@ const VIEW_KEY = "gpu-index-view";
 // gpus: the GPUs shown, or null for all. closed: GPU groups folded to their header.
 const state = { vs: null, open: new Set(), gpus: null, closed: new Set() };
 const wide = window.matchMedia("(min-width: 720px)");
+const tiny = window.matchMedia("(max-width: 359px)");
 let model = null;
 let manifest = null;
 let historyReady = false;
@@ -282,7 +283,7 @@ function historyLabel(points, { subject = "Price history", format = formatUsd } 
 
 // thenDate gets a ring; with a direction, the stretch since thenDate is drawn in that direction's colour.
 function sparkline(points, { label, thenDate, direction = null }) {
-  const size = wide.matches ? SPARK.wide : SPARK.narrow;
+  const size = wide.matches ? SPARK.wide : tiny.matches ? SPARK.tiny : SPARK.narrow;
   const box = el("span", { class: "spark-box", style: `width:${size.width}px;height:${size.height}px` });
   if (!historyReady) {
     box.classList.add("pending");
@@ -358,11 +359,7 @@ function renderTable() {
 
 function avgNode(text) {
   const label = el("span", { class: "avg-label", text: "avg" });
-  if (!text) return [label, " ", priceNode(null)];
-  const decimals = text.split(".")[1]?.length ?? 0;
-  const node = el("span", { class: "px", text });
-  if (decimals < 4) node.append(el("span", { class: "pad", "aria-hidden": "true", text: "0".repeat(4 - decimals) }));
-  return [label, " ", node];
+  return [label, " ", text ? el("span", { class: "px", text }) : priceNode(null)];
 }
 
 function groupSparkline(card, group) {
@@ -376,7 +373,19 @@ function groupSparkline(card, group) {
   });
 }
 
-// "avg $5.12 · ▼ 3.1% cheaper than 1 week ago (was $5.28)". Stays visible when the group is folded.
+function foldLabel(card, closed) {
+  return closed ? `Show ${card.quotes.length}` : "Hide";
+}
+
+function chevron() {
+  const svg = svgEl("svg", { class: "g-chev", width: 18, height: 18, viewBox: "0 0 18 18", "aria-hidden": "true", focusable: "false" });
+  svg.append(svgEl("path", { d: "M4.5 7l4.5 4.5L13.5 7" }));
+  return svg;
+}
+
+// A filled bar so a GPU reads as a section, not as another row. The whole bar folds the group;
+// the average, its change and its sparkline stay visible when folded.
+// "avg $5.12 · ▼ 3.1% cheaper than 1 week ago (was $5.28)".
 function groupHead(card, window, closed) {
   const group = groupAverage(card, window.id);
   const d = describeGroupChange(group, window, { firstDate: firstDate(), refDate: model.latestDate });
@@ -387,51 +396,62 @@ function groupHead(card, window, closed) {
     "aria-expanded": closed ? "false" : "true",
     "aria-controls": `g-rows-${card.family}`,
   }, [
-    el("span", { class: "chev", "aria-hidden": "true", text: "›" }),
-    el("span", { class: "g-name", text: card.family }),
-    el("span", { class: "blurb", text: FAMILY_BLURB[card.family] || "" }),
+    el("span", { class: "g-act", text: foldLabel(card, closed) }),
+    el("span", { class: "sr-only", text: ` ${card.family} rows` }),
+    chevron(),
   ]);
-  toggle.addEventListener("click", () => toggleGroup(card.family));
+  toggle.addEventListener("click", () => toggleGroup(card));
   const quotes = `${group.count} ${group.count === 1 ? "quote" : "quotes"}`;
   return el("tbody", { role: "rowgroup", class: "group-head" }, el("tr", { role: "row", class: closed ? "group-h closed" : "group-h" },
     el("th", { colspan: 4, scope: "rowgroup", role: "rowheader", class: "g-cell" }, [
-      el("span", { class: "g-title" }, [toggle, el("span", { class: "g-meta", text: group.count ? `avg of ${quotes}` : "no prices today" })]),
+      el("span", { class: "g-title" }, [
+        el("span", { class: "g-name", text: card.family }),
+        el("span", { class: "blurb", text: FAMILY_BLURB[card.family] || "" }),
+      ]),
+      el("span", { class: "g-meta", text: group.count ? `avg of ${quotes}` : "no prices today" }),
       el("span", { class: "g-avg" }, avgNode(d.level)),
       el("span", { class: "g-chg" }, changeNode(d)),
       el("span", { class: "g-spark" }, groupSparkline(card, group)),
+      toggle,
     ])));
 }
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-function toggleGroup(family) {
+function toggleGroup(card) {
+  const family = card.family;
   const closing = !state.closed.has(family);
   if (closing) state.closed.add(family);
   else state.closed.delete(family);
   saveView();
   const button = document.getElementById(`g-${family}`);
   button.setAttribute("aria-expanded", closing ? "false" : "true");
-  button.closest(".group-h").classList.toggle("closed", closing);
-  fold(document.getElementById(`g-rows-${family}`), closing);
+  button.querySelector(".g-act").textContent = foldLabel(card, closing);
+  const head = button.closest(".group-h");
+  // The bar squares its bottom corners onto the rows while they show, so it rounds them only once they are gone.
+  if (!closing) head.classList.remove("closed");
+  fold(document.getElementById(`g-rows-${family}`), closing, () => head.classList.toggle("closed", state.closed.has(family)));
 }
 
 // Animates from whatever height the rows have right now, so a second tap mid-animation reverses smoothly.
-function fold(node, closing) {
+function fold(node, closing, done) {
   const from = node.hidden ? 0 : node.getBoundingClientRect().height;
   for (const animation of node.getAnimations?.() ?? []) animation.cancel();
   node.hidden = false;
   if (!closing) redrawOpenCharts();
-  const to = closing ? 0 : node.scrollHeight;
-  if (reduceMotion.matches || !node.animate) {
+  const to = closing ? 0 : node.getBoundingClientRect().height;
+  const finish = () => {
+    node.style.overflow = "";
     node.hidden = closing;
+    done();
+  };
+  if (reduceMotion.matches || !node.animate) {
+    finish();
     return;
   }
   node.style.overflow = "hidden";
   const animation = node.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 220, easing: "ease-out" });
-  animation.onfinish = () => {
-    node.style.overflow = "";
-    node.hidden = closing;
-  };
+  animation.onfinish = finish;
 }
 
 function renderFilters() {
@@ -672,7 +692,7 @@ function boot() {
     button.addEventListener("click", () => setFilter(button.dataset.gpu));
   }
   renderFilters();
-  wide.addEventListener("change", () => model && renderTable());
+  for (const query of [wide, tiny]) query.addEventListener("change", () => model && renderTable());
   let lastWidth = 0;
   new ResizeObserver(([entry]) => {
     const width = Math.round(entry.contentRect.width);
