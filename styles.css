@@ -48,15 +48,9 @@
   --cheaper: #0b6b45;
   --pricier: #a8322b;
   --spark: #8a8174;
-  --focus: #8c4a22;
-  --bar: #262b30;
-  --bar-hover: #323940;
-  --bar-ink: #f6f3ec;
-  --bar-muted: #c4c1b9;
-  --bar-line: rgba(246, 243, 236, 0.4);
-  --bar-cheaper: #7ddfb3;
-  --bar-pricier: #ff9e94;
-  --bar-spark: #a3a9af;
+  --group-hover: #e5dfd2;
+  --group-line: #dad1c1;
+  --rail-color: #bcae97;
   --rail: 4px;
   --card-pad: 16px;
   --gutter: 1rem;
@@ -80,15 +74,9 @@
     --cheaper: #6ddeaf;
     --pricier: #ff8f86;
     --spark: #8f988f;
-    --focus: #e2b56a;
-    --bar: #dcd6ca;
-    --bar-hover: #e8e3d9;
-    --bar-ink: #15171a;
-    --bar-muted: #4b4740;
-    --bar-line: rgba(21, 23, 26, 0.38);
-    --bar-cheaper: #07593a;
-    --bar-pricier: #9d2d27;
-    --bar-spark: #6f6c66;
+    --group-hover: #252a25;
+    --group-line: #2f352f;
+    --rail-color: #566056;
     color-scheme: dark;
   }
 }
@@ -224,17 +212,11 @@ code { font-family: var(--mono); font-size: 0.9em; }
 
 .prices tbody[hidden] { display: none; }
 
-/* A GPU is a filled bar with its rows in a card below, indented past a rail in the bar's colour.
-   The bar swaps in its own palette, so the change line and sparkline inside it stay legible. */
+/* Each GPU is one outlined card: a tinted heading over its rows, with a rail down the left edge
+   and the rows indented past it. */
 .group-h { display: block; }
 .g-cell {
-  --bg: var(--bar);
-  --ink: var(--bar-ink);
-  --ink-soft: var(--bar-ink);
-  --muted: var(--bar-muted);
-  --cheaper: var(--bar-cheaper);
-  --pricier: var(--bar-pricier);
-  --spark: var(--bar-spark);
+  --bg: var(--group);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -246,15 +228,18 @@ code { font-family: var(--mono); font-size: 0.9em; }
   column-gap: 0.65rem;
   row-gap: 0.2rem;
   margin-top: 1.75rem;
-  padding: 0.5rem 0.6rem 0.65rem 0.75rem;
+  padding: 0.5rem 0.6rem 0.65rem;
+  border: 1px solid var(--group-line);
+  border-bottom: 0;
+  border-left: var(--rail) solid var(--rail-color);
   border-radius: 10px 10px 0 0;
-  background: var(--bar);
-  color: var(--bar-ink);
+  background: var(--group);
+  color: var(--ink);
   text-align: left;
   font-weight: 400;
 }
 .prices tbody:first-of-type .g-cell { margin-top: 1rem; }
-.group-h.closed .g-cell { border-radius: 10px; }
+.group-h.closed .g-cell { border-bottom: 1px solid var(--group-line); border-radius: 10px; }
 .g-cell > * { min-width: 0; }
 .g-title { grid-area: name; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.5rem; }
 .g-name { font-size: 1.3rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
@@ -273,9 +258,9 @@ code { font-family: var(--mono); font-size: 0.9em; }
   gap: 0.25rem;
   min-height: 2.25rem;
   padding: 0 0.45rem 0 0.75rem;
-  border: 1px solid var(--bar-line);
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: none;
+  background: var(--surface);
   color: inherit;
   font: inherit;
   font-size: 0.85rem;
@@ -300,13 +285,13 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 .g-btn[aria-expanded="false"] .g-chev { transform: none; }
 .g-btn:focus-visible { outline: none; }
-.g-cell:has(.g-btn:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.g-cell:has(.g-btn:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 .group-rows {
   padding-left: var(--card-pad);
-  border: 1px solid var(--line);
+  border: 1px solid var(--group-line);
   border-top: 0;
-  border-left: var(--rail) solid var(--bar);
+  border-left: var(--rail) solid var(--rail-color);
   border-radius: 0 0 10px 10px;
   background: var(--surface);
   overflow: hidden;
@@ -466,8 +451,8 @@ code { font-family: var(--mono); font-size: 0.9em; }
 
 @media (hover: hover) {
   .row:not(.open):hover { background: var(--hover); }
-  .g-cell:hover { --bar: var(--bar-hover); }
-  .g-cell:hover .g-btn { border-color: currentColor; }
+  .g-cell:hover { --group: var(--group-hover); }
+  .g-cell:hover .g-btn { border-color: var(--ink-soft); }
 }
 
 @media (min-width: 720px) {
