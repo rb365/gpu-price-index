@@ -575,3 +575,104 @@ export function benchmarkQuotes(model) {
     return { family, quotes };
   });
 }
+
+function mean(values) {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+// Averages are derived figures, so they are rounded for display: two decimals, or four when two
+// would make two different averages look the same.
+export function formatAvg(value, other = null) {
+  if (value == null || !Number.isFinite(value)) return null;
+  const two = value.toFixed(2);
+  const tooClose = other != null && other !== value && other.toFixed(2) === two;
+  return `$${tooClose ? value.toFixed(4) : two}`;
+}
+
+// One GPU's benchmark quotes as a group. The level averages every quote priced today. The change
+// averages only quotes priced on both days, so a quote appearing or going missing never reads as a move.
+// status: cheaper | pricier | same | no-now | no-file | no-common | no-pct
+export function groupAverage(card, windowId) {
+  const priced = card.quotes.filter((quote) => quote.price != null);
+  const comparisons = card.quotes.map((quote) => quote.comparisons[windowId]);
+  const both = comparisons.filter((c) => c.now != null && c.then != null);
+  const out = {
+    family: card.family,
+    count: priced.length,
+    avg: priced.length ? mean(priced.map((quote) => quote.price)) : null,
+    thenDate: comparisons[0]?.thenDate ?? null,
+    same: both.length,
+    nowSame: both.length ? mean(both.map((c) => c.now)) : null,
+    thenSame: both.length ? mean(both.map((c) => c.then)) : null,
+  };
+  out.pct = pctChange(out.nowSame, out.thenSame);
+  if (!priced.length) out.status = "no-now";
+  else if (comparisons.some((c) => c.status === "no-file")) out.status = "no-file";
+  else if (!both.length) out.status = "no-common";
+  else if (out.pct == null) out.status = "no-pct";
+  else out.status = out.nowSame < out.thenSame ? "cheaper" : out.nowSame > out.thenSame ? "pricier" : "same";
+  return out;
+}
+
+export function describeGroupChange(group, window, { firstDate = null, refDate = null } = {}) {
+  const g = group;
+  const when = g.thenDate ? formatDayCompact(g.thenDate, refDate) : "";
+  const whenLong = g.thenDate ? formatDay(g.thenDate) : "";
+  const subset = g.same < g.count;
+  const quotes = (n) => `${n} ${n === 1 ? "quote" : "quotes"}`;
+  const was = formatAvg(g.thenSame, g.nowSame);
+  const now = formatAvg(g.nowSame, g.thenSame);
+  const out = { status: g.status, direction: "na", arrow: "", main: "", vs: "", was: "", sentence: "" };
+  // The headline average matches the precision of "was" when both describe the same quotes.
+  out.level = subset || g.thenSame == null ? formatAvg(g.avg) : formatAvg(g.avg, g.thenSame);
+  const cannot = `Can’t compare the average with ${window.ago}`;
+  if (g.status === "cheaper" || g.status === "pricier") {
+    const cheaper = g.status === "cheaper";
+    out.direction = g.status;
+    out.arrow = cheaper ? "▼" : "▲";
+    out.main = `${formatPctMagnitude(g.pct)} ${cheaper ? "cheaper" : "pricier"}`;
+    out.vs = `than ${window.ago}`;
+    out.was = subset ? `same ${quotes(g.same)}: was ${was}, now ${now}` : `was ${was}`;
+    out.sentence = subset
+      ? `Average ${out.main} ${out.vs}: the ${quotes(g.same)} priced on both days average ${now} now and averaged ${was} on ${whenLong}.`
+      : `Average ${out.main} ${out.vs}: ${now} now, was ${was} on ${whenLong}.`;
+  } else if (g.status === "same") {
+    out.direction = "same";
+    out.arrow = "=";
+    out.main = "No change";
+    out.vs = `vs ${window.ago}`;
+    out.was = subset ? `same ${quotes(g.same)}: also ${was}` : `was also ${was}`;
+    out.sentence = `No change in the average ${out.vs}: ${subset ? `the ${quotes(g.same)} priced on both days averaged ${was}` : `${was}`} on both days.`;
+  } else if (g.status === "no-now") {
+    out.main = "No prices today";
+    out.sentence = "No quote for this GPU has a price today.";
+  } else if (g.status === "no-file") {
+    const beforeStart = firstDate && g.thenDate && g.thenDate < firstDate;
+    out.main = `No snapshot ${window.ago}`;
+    out.was = beforeStart ? `archive starts ${formatDayCompact(firstDate, refDate)}` : `no file for ${when}`;
+    out.sentence = beforeStart
+      ? `${cannot}: ${whenLong} is before the archive starts on ${formatDay(firstDate)}.`
+      : `${cannot}: there is no snapshot for ${whenLong}.`;
+  } else if (g.status === "no-common") {
+    out.main = `No quote priced both days`;
+    out.was = `today and ${when}`;
+    out.sentence = `${cannot}: no quote has a price both today and on ${whenLong}.`;
+  } else {
+    out.main = `No percent change vs ${window.ago}`;
+    out.was = `avg was ${was}`;
+    out.sentence = `${cannot}: the average was ${was} on ${whenLong}, so a percent change is undefined.`;
+  }
+  return out;
+}
+
+// Daily average of the quotes priced today, on the days every one of them was priced. Any other day
+// is a gap, so the line never moves because a quote was added or went missing.
+export function groupHistory(model, card) {
+  const ids = card.quotes.filter((quote) => quote.price != null).map((quote) => quote.id);
+  return model.calendar.map((date) => {
+    const inArchive = model.present.has(date);
+    if (!ids.length || !inArchive) return { date, inArchive, value: null };
+    const values = ids.map((id) => priceNumber(model.rowOn(date, id)));
+    return { date, inArchive, value: values.some((value) => value == null) ? null : mean(values) };
+  });
+}

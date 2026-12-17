@@ -11,11 +11,15 @@ import {
   billingLabel,
   buildModel,
   describeChange,
+  describeGroupChange,
+  formatAvg,
   formatDayCompact,
   formatPct,
   formatPctMagnitude,
   formatUsd,
   gpuFamily,
+  groupAverage,
+  groupHistory,
   latestFetchRows,
   parseCsv,
   pctChange,
@@ -352,4 +356,59 @@ test("table rows, weekly changes, and sparkline history as of 16 December 2026",
 
   const unlisted = model.pointsFor(quote("B300", "CoreWeave", "on-demand").id);
   assert.equal(unlisted.every((point) => point.value == null), true);
+});
+
+test("group averages compare only quotes priced on both days", () => {
+  const { model } = readArchive({ through: FROZEN_THROUGH });
+  const cards = benchmarkQuotes(model);
+  const card = (family) => cards.find((item) => item.family === family);
+  const refs = { firstDate: model.calendar[0], refDate: model.latestDate };
+  const line = (family, windowId) => {
+    const d = describeGroupChange(groupAverage(card(family), windowId), windowById(windowId), refs);
+    return `avg ${d.level} · ${[d.arrow, d.main, d.vs, d.was && `(${d.was})`].filter(Boolean).join(" ")}`;
+  };
+
+  const h100 = groupAverage(card("H100"), "1w");
+  assert.equal(h100.count, 8);
+  assert.equal(h100.same, 8);
+  assert.equal(h100.avg, h100.nowSame);
+  assert.equal(line("H100", "1w"), "avg $5.57 · ▼ 0.2% cheaper than 1 week ago (was $5.58)");
+  assert.equal(line("H100", "1d"), "avg $5.5688 · ▼ 0.1% cheaper than 1 day ago (was $5.5729)");
+  assert.equal(line("B200", "1m"), "avg $10.75 · ▲ 13.2% pricier than 1 month ago (was $9.49)");
+
+  // CoreWeave B300 has no price and Lambda B300 first appeared on 16 Dec, so the change uses the other 3.
+  const b300 = groupAverage(card("B300"), "1w");
+  assert.equal(b300.count, 4);
+  assert.equal(b300.same, 3);
+  assert.equal(line("B300", "1w"), "avg $11.10 · ▲ 1.9% pricier than 1 week ago (same 3 quotes: was $11.41, now $11.63)");
+  assert.equal(line("H100", "3m"), "avg $5.57 · No snapshot 3 months ago (archive starts 15 Nov)");
+
+  assert.equal(formatAvg(5.12), "$5.12");
+  assert.equal(formatAvg(5.5729, 5.5688), "$5.5729");
+  assert.equal(formatAvg(5.28, 5.12), "$5.28");
+
+  const h100History = groupHistory(model, card("H100"));
+  assert.equal(h100History.length, 32);
+  assert.deepEqual(h100History.filter((point) => point.value == null).map((point) => point.date), ["2026-12-04"]);
+  assert.equal(h100History.at(-1).value, h100.avg);
+  const b300History = groupHistory(model, card("B300"));
+  assert.deepEqual(b300History.filter((point) => point.value != null).map((point) => point.date), ["2026-12-16"]);
+});
+
+test("a group with a new quote and a missing day stays apples to apples", () => {
+  const lambda = { provider: "Lambda", sku: "NVIDIA HGX H100", billing: "On-demand" };
+  const model = buildModel([
+    { date: "2026-12-14", rows: [row("2026-12-14", "4.00")] },
+    { date: "2026-12-15", rows: [row("2026-12-15", "")] },
+    { date: "2026-12-16", rows: [row("2026-12-16", "3.00"), row("2026-12-16", "9.00", lambda)] },
+  ]);
+  const card = benchmarkQuotes(model).find((item) => item.family === "H100");
+  const g = groupAverage(card, "1d");
+  assert.equal(g.count, 2);
+  assert.equal(g.avg, 6);
+  assert.equal(g.status, "no-common");
+  const d = describeGroupChange(g, windowById("1d"), { refDate: "2026-12-16" });
+  assert.equal(`${d.main} (${d.was})`, "No quote priced both days (today and 15 Dec)");
+  assert.equal(groupAverage(card, "1w").status, "no-file");
+  assert.deepEqual(groupHistory(model, card).map((point) => point.value), [null, null, 6]);
 });
