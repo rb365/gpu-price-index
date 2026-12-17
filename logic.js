@@ -238,7 +238,8 @@ export function formatPctMagnitude(pct) {
 // A comparison always says which way the price went, against which day, and what it was then.
 // `ref` is a window ("than 1 week ago (was $3.59 on 9 Dec)") or a picked day, which already names
 // the day ("than 30 Nov (was $3.59)") and says when it stands in for a day without a snapshot.
-// status: cheaper | pricier | same | no-now | no-file | no-row | no-then
+// status: cheaper | pricier | same | new | no-now | no-file | no-row | no-then
+// "new" is a quote first listed after the day compared with: "New source, first priced 16 Dec".
 export function describeChange(comparison, ref, { firstDate = null, refDate = null } = {}) {
   const c = comparison;
   const window = { at: ref.ago, note: "", ...ref };
@@ -246,7 +247,7 @@ export function describeChange(comparison, ref, { firstDate = null, refDate = nu
   const when = c.thenDate ? formatDayCompact(c.thenDate, refDate) : "";
   const whenLong = c.thenDate ? formatDay(c.thenDate) : "";
   const wasPrice = formatUsd(c.then);
-  const out = { status: c.status, direction: "na", arrow: "", main: "", vs: "", was: "", sentence: "" };
+  const out = { status: c.status, direction: "na", arrow: "", main: "", since: "", vs: "", was: "", sentence: "" };
   if (c.status === "cheaper" || c.status === "pricier") {
     const cheaper = c.status === "cheaper";
     out.direction = c.status;
@@ -262,6 +263,10 @@ export function describeChange(comparison, ref, { firstDate = null, refDate = nu
     out.vs = `vs ${window.ago}${window.note}`;
     out.was = onDay ? `was also ${wasPrice} on ${when}` : `was also ${wasPrice}`;
     out.sentence = `No change ${out.vs}: ${formatUsd(c.now)} now and on ${whenLong}.`;
+  } else if (c.status === "new") {
+    out.main = "New source";
+    out.since = `first priced ${formatDayCompact(c.firstPriced, refDate)}`;
+    out.sentence = `New source: first priced on ${formatDay(c.firstPriced)}, so there is no price ${window.at} to compare with.`;
   } else {
     const cannot = `Can’t compare with ${window.ago}`;
     if (c.status === "no-now") {
@@ -484,6 +489,8 @@ export function buildModel(days) {
 
   const byDate = new Map();
   const rep = new Map();
+  const firstSeen = new Map();
+  const firstPriced = new Map();
   for (const day of grouped) {
     const index = new Map();
     for (const list of day.groups.values()) {
@@ -491,6 +498,8 @@ export function buildModel(days) {
         const id = idOf(row);
         index.set(id, row);
         rep.set(id, row);
+        if (!firstSeen.has(id)) firstSeen.set(id, day.date);
+        if (!firstPriced.has(id) && priceNumber(row) != null) firstPriced.set(id, day.date);
       }
     }
     byDate.set(day.date, index);
@@ -529,7 +538,10 @@ export function buildModel(days) {
     else if (!thenRow) status = "no-row";
     else if (then == null || then === 0) status = "no-then";
     else status = now < then ? "cheaper" : now > then ? "pricier" : "same";
-    return { thenDate, now, then, pct: pctChange(now, then), status };
+    // A listing that first appears after the compared day is new, not missing. One listed with a
+    // blank price back then keeps "no-then".
+    if (status === "no-row" && firstSeen.get(id) > thenDate) status = "new";
+    return { thenDate, now, then, pct: pctChange(now, then), status, firstPriced: firstPriced.get(id) ?? null };
   }
 
   function idsForFamily(family, provider, opts = {}) {
@@ -752,14 +764,39 @@ export function describeGroupChange(group, ref, { firstDate = null, refDate = nu
   return out;
 }
 
-// Daily average of the quotes priced today, on the days every one of them was priced. Any other day
-// is a gap, so the line never moves because a quote was added or went missing.
+// The heading sparkline is a chain-linked index of the group average, so a quote joining or dropping
+// out never makes the line jump. Between two plotted days it moves by the change in the average of the
+// quotes priced on both days, and it is anchored so the last point is today's average ("avg $5.57").
+// That equals chaining forward from the first day and scaling to today, but walking back from today
+// keeps every day that still links to it. A day sharing no priced quote with the next plotted day,
+// or with no file, is a gap; nothing is interpolated.
 export function groupHistory(model, card) {
-  const ids = card.quotes.filter((quote) => quote.price != null).map((quote) => quote.id);
-  return model.calendar.map((date) => {
-    const inArchive = model.present.has(date);
-    if (!ids.length || !inArchive) return { date, inArchive, value: null };
-    const values = ids.map((id) => priceNumber(model.rowOn(date, id)));
-    return { date, inArchive, value: values.some((value) => value == null) ? null : mean(values) };
-  });
+  const ids = card.quotes.map((quote) => quote.id);
+  const pricesOn = (date) => {
+    const prices = new Map();
+    for (const id of ids) {
+      const value = priceNumber(model.rowOn(date, id));
+      if (value != null) prices.set(id, value);
+    }
+    return prices;
+  };
+  const points = model.calendar.map((date) => ({ date, inArchive: model.present.has(date), value: null }));
+  if (!points.length) return points;
+  let later = pricesOn(model.latestDate);
+  if (!later.size) return points;
+  let level = mean([...later.values()]);
+  points[points.length - 1].value = level;
+  for (let i = points.length - 2; i >= 0; i -= 1) {
+    if (!points[i].inArchive) continue;
+    const prices = pricesOn(points[i].date);
+    const shared = [...prices.keys()].filter((id) => later.has(id));
+    if (!shared.length) continue;
+    const thenAvg = mean(shared.map((id) => prices.get(id)));
+    const nextAvg = mean(shared.map((id) => later.get(id)));
+    if (!nextAvg) continue;
+    level *= thenAvg / nextAvg;
+    points[i].value = level;
+    later = prices;
+  }
+  return points;
 }

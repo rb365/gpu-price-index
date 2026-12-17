@@ -230,7 +230,8 @@ test("comparisons separate a missing file, a missing row, and a blank price", ()
   assert.equal(model.comparison(aws, 7).status, "no-file");
   assert.equal(model.comparison(lambda, 1).status, "no-then");
   assert.equal(model.comparison(lambda, 2).status, "pricier");
-  assert.equal(model.comparison(lambda, 3).status, "no-row");
+  // Lambda is first listed on 15 Dec, so on 14 Dec it is new rather than missing.
+  assert.equal(model.comparison(lambda, 3).status, "new");
 });
 
 test("archive files and manifest follow DATA.md", () => {
@@ -396,12 +397,21 @@ test("group averages compare only quotes priced on both days", () => {
   assert.equal(formatAvg(5.5729, 5.5688), "$5.5729");
   assert.equal(formatAvg(5.28, 5.12), "$5.28");
 
+  // One H100 quote has no price on 4 Dec and Lambda B300 joined on 16 Dec; both lines stay whole.
   const h100History = groupHistory(model, card("H100"));
   assert.equal(h100History.length, 32);
-  assert.deepEqual(h100History.filter((point) => point.value == null).map((point) => point.date), ["2026-12-04"]);
+  assert.equal(h100History.every((point) => point.value != null), true);
   assert.equal(h100History.at(-1).value, h100.avg);
   const b300History = groupHistory(model, card("B300"));
-  assert.deepEqual(b300History.filter((point) => point.value != null).map((point) => point.date), ["2026-12-16"]);
+  assert.equal(b300History.every((point) => point.value != null), true);
+  assert.equal(b300History.at(-1).value, b300.avg);
+  const b300Day = groupAverage(card("B300"), "1d");
+  assert.ok(Math.abs(b300History.at(-1).value / b300History.at(-2).value - b300Day.nowSame / b300Day.thenSame) < 1e-12);
+
+  const lambdaB300 = card("B300").quotes.find((quote) => quote.provider === "Lambda");
+  const d = describeChange(lambdaB300.comparisons["1w"], windowById("1w"), { refDate: "2026-12-16" });
+  assert.equal(`${d.main}, ${d.since}`, "New source, first priced 16 Dec");
+  assert.equal(d.sentence, "New source: first priced on 16 December 2026, so there is no price 1 week ago to compare with.");
 });
 
 test("a group with a new quote and a missing day stays apples to apples", () => {
@@ -419,7 +429,76 @@ test("a group with a new quote and a missing day stays apples to apples", () => 
   const d = describeGroupChange(g, windowById("1d"), { refDate: "2026-12-16" });
   assert.equal(`${d.main} (${d.was})`, "No quote priced both days (today and 15 Dec)");
   assert.equal(groupAverage(card, "1w").status, "no-file");
-  assert.deepEqual(groupHistory(model, card).map((point) => point.value), [null, null, 6]);
+  // 15 Dec has no price at all, so it is a gap; 14 Dec links to 16 Dec through AWS alone (4.00 -> 3.00).
+  assert.deepEqual(groupHistory(model, card).map((point) => point.value), [8, null, 6]);
+});
+
+const round4 = (points) => points.map((point) => (point.value == null ? null : Math.round(point.value * 1e4) / 1e4));
+
+test("the group sparkline chain-links days through the quotes priced on both", () => {
+  const lambda = { provider: "Lambda", sku: "NVIDIA HGX H100", billing: "On-demand" };
+  const crusoe = { provider: "Crusoe", sku: "NVIDIA H100 HGX", billing: "on-demand list, per GPU-hour" };
+  const day = (date, aws, more = []) => ({ date, rows: [row(date, aws), ...more.map(([price, extra]) => row(date, price, extra))] });
+  const days = [
+    day("2026-12-10", "4.00", [["2.00", lambda]]),
+    day("2026-12-11", "4.40", [["2.20", lambda]]),
+    // 12 Dec has no file. On 13 Dec Lambda has no row.
+    day("2026-12-13", "4.84"),
+    day("2026-12-14", "4.84", [["2.42", lambda]]),
+    // Crusoe is first listed on 15 Dec, far above the others.
+    day("2026-12-15", "4.84", [["2.42", lambda], ["9.00", crusoe]]),
+    day("2026-12-16", "4.84", [["2.662", lambda], ["9.90", crusoe]]),
+  ];
+  const model = buildModel(days);
+  const card = benchmarkQuotes(model).find((item) => item.family === "H100");
+  const history = groupHistory(model, card);
+  const today = groupAverage(card, "1d");
+  assert.equal(today.count, 3);
+
+  // Anchored: the last point is the heading's average of all 3 quotes.
+  assert.equal(history.at(-1).value, today.avg);
+  assert.deepEqual(history.map((point) => point.date), dayRange("2026-12-10", "2026-12-16"));
+  assert.deepEqual(round4(history), [4.4793, 4.9273, null, 5.42, 5.42, 5.42, 5.8007]);
+  // Crusoe joining on 15 Dec does not move the line: 14 -> 15 compares AWS and Lambda only (no jump to its plain 5.42 average
+  // from 3.63). Lambda's missing 13 Dec leaves AWS alone for 13 -> 14, and 11 -> 13 skips the missing file.
+  assert.equal(history[3].value, history[4].value);
+  assert.equal(history[4].value, history[5].value);
+  // Each step equals the same-quotes ratio for that pair of days.
+  assert.equal(round4([{ value: history[1].value / history[0].value }])[0], 1.1);
+  assert.equal(round4([{ value: history[3].value / history[1].value }])[0], 1.1);
+  assert.equal(round4([{ value: history[6].value / history[5].value }])[0], round4([{ value: today.nowSame / today.thenSame }])[0]);
+
+  // A quote first listed after the compared day reads as new; one missing from a single day does not.
+  const quote = (provider) => card.quotes.find((item) => item.provider === provider);
+  const dates = days.map((item) => item.date);
+  const ref = dateRef("2026-12-14", dates);
+  const crusoeVs14 = model.compareOn(quote("Crusoe").id, ref.thenDate);
+  assert.equal(crusoeVs14.status, "new");
+  assert.equal(crusoeVs14.firstPriced, "2026-12-15");
+  const d = describeChange(crusoeVs14, ref, { refDate: "2026-12-16" });
+  assert.equal([`${d.main}, ${d.since}`, d.vs, d.was].filter(Boolean).join(" "), "New source, first priced 15 Dec");
+  assert.equal(d.direction, "na");
+  assert.equal(model.compareOn(quote("Lambda").id, "2026-12-13").status, "no-row");
+  assert.equal(describeChange(model.compareOn(quote("Lambda").id, "2026-12-13"), dateRef("2026-12-13", dates), { refDate: "2026-12-16" }).main, "No price on 13 Dec");
+});
+
+test("a day sharing no priced quote with the next plotted day is a gap", () => {
+  const lambda = { provider: "Lambda", sku: "NVIDIA HGX H100", billing: "On-demand" };
+  const crusoe = { provider: "Crusoe", sku: "NVIDIA H100 HGX", billing: "on-demand list, per GPU-hour" };
+  const model = buildModel([
+    { date: "2026-12-12", rows: [row("2026-12-12", "3.00"), row("2026-12-12", "5.00", lambda)] },
+    // Only Crusoe is priced on 13 Dec, and it has no price on 14 Dec.
+    { date: "2026-12-13", rows: [row("2026-12-13", ""), row("2026-12-13", "9.00", crusoe)] },
+    { date: "2026-12-14", rows: [row("2026-12-14", "3.30"), row("2026-12-14", "5.50", lambda), row("2026-12-14", "", crusoe)] },
+    { date: "2026-12-15", rows: [row("2026-12-15", ""), row("2026-12-15", "", lambda), row("2026-12-15", "", crusoe)] },
+    { date: "2026-12-16", rows: [row("2026-12-16", "3.30"), row("2026-12-16", "5.50", lambda), row("2026-12-16", "9.90", crusoe)] },
+  ]);
+  const card = benchmarkQuotes(model).find((item) => item.family === "H100");
+  const history = groupHistory(model, card);
+  // 15 Dec has no prices and 13 Dec shares nothing with 14 Dec: both gaps, never filled in.
+  // 14 -> 16 links through AWS and Lambda (4.40 -> 4.40); 12 -> 14 is +10% for the same two.
+  assert.deepEqual(round4(history), [5.6667, null, 6.2333, null, 6.2333]);
+  assert.equal(history.at(-1).value, groupAverage(card, "1d").avg);
 });
 
 function dayRange(from, to, { skip = [] } = {}) {
