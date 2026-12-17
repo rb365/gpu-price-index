@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>og.png template</title>
+  <!--
+    Source for /og.png, the 1200×630 share card. It carries no prices so it never goes stale
+    between daily updates. To regenerate, open this page in a browser with a 1200×630 viewport
+    at device scale 1 and save a screenshot over /og.png.
+  -->
+  <style>
+    @font-face { font-family: "Newsreader"; font-weight: 500; src: url("../assets/fonts/newsreader-latin-500-normal.woff2") format("woff2"); }
+    @font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400; src: url("../assets/fonts/newsreader-latin-400-italic.woff2") format("woff2"); }
+    @font-face { font-family: "IBM Plex Sans"; font-weight: 500; src: url("../assets/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+    @font-face { font-family: "IBM Plex Mono"; font-weight: 400; src: url("../assets/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+    @font-face { font-family: "IBM Plex Mono"; font-weight: 500; src: url("../assets/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 1200px; height: 630px; overflow: hidden; }
+    body {
+      background: #101210;
+      color: #ece7dc;
+      font-family: "IBM Plex Sans", system-ui, sans-serif;
+      border-top: 8px solid #e2b56a;
+      padding: 56px 72px 48px;
+      display: grid;
+      grid-template-columns: 1fr 430px;
+      grid-template-rows: 1fr auto;
+      column-gap: 60px;
+    }
+    .kicker { font-family: "IBM Plex Mono", monospace; font-size: 19px; letter-spacing: 0.12em; text-transform: uppercase; color: #e2b56a; white-space: nowrap; }
+    h1 { font-family: "Newsreader", Georgia, serif; font-weight: 500; font-size: 108px; line-height: 0.95; letter-spacing: -0.02em; margin-top: 24px; }
+    .dek { font-family: "Newsreader", Georgia, serif; font-style: italic; font-size: 31px; line-height: 1.28; color: #c9c2b5; margin-top: 28px; max-width: 16em; }
+
+    .panel { align-self: start; background: #171a17; border: 2px solid #2e332e; border-radius: 22px; padding: 26px 30px 26px; }
+    .label { font-family: "IBM Plex Mono", monospace; font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase; color: #b7b0a4; }
+    .gpus { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .gpu { border: 2px solid #2e332e; border-radius: 14px; padding: 12px 16px 10px; }
+    .gpu b { display: block; font-family: "Newsreader", Georgia, serif; font-weight: 500; font-size: 36px; line-height: 1; }
+    .gpu span { display: block; font-size: 16px; color: #b7b0a4; margin-top: 5px; white-space: nowrap; }
+    .providers { font-size: 20px; line-height: 1.4; color: #ece7dc; margin-top: 20px; }
+    .providers small { display: block; font-size: 17px; color: #b7b0a4; }
+    .key { margin-top: 18px; padding-top: 16px; border-top: 2px solid #2e332e; font-size: 20px; }
+    .key span { white-space: nowrap; margin-right: 18px; }
+    .key small { display: block; font-size: 17px; color: #b7b0a4; margin-top: 4px; }
+    .cheaper { color: #6ddeaf; }
+    .pricier { color: #ff8f86; }
+
+    footer { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: end; font-family: "IBM Plex Mono", monospace; font-size: 19px; color: #b7b0a4; white-space: nowrap; }
+    footer .url { color: #ece7dc; }
+    .mark { display: inline-flex; align-items: center; gap: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="kicker">Daily cloud GPU rental prices</p>
+    <h1>GPU Price<br>Index</h1>
+    <p class="dek">What a GPU-hour costs on each cloud today, and which way it moved since last week and last month.</p>
+  </main>
+  <section class="panel" aria-label="Coverage">
+    <p class="label">Tracked every day</p>
+    <div class="gpus">
+      <div class="gpu"><b>H100</b><span>Hopper</span></div>
+      <div class="gpu"><b>H200</b><span>Hopper</span></div>
+      <div class="gpu"><b>B200</b><span>Blackwell</span></div>
+      <div class="gpu"><b>B300</b><span>Blackwell Ultra</span></div>
+    </div>
+    <p class="providers">AWS · Azure · CoreWeave<br>Lambda · Nebius<small>On-demand and spot, US$ per GPU-hour</small></p>
+    <p class="key"><span class="cheaper">▼ cheaper</span><span class="pricier">▲ pricier</span><small>than 1 day, 1 week, or 1 month ago</small></p>
+  </section>
+  <footer>
+    <span class="mark">
+      <svg width="40" height="40" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#262b26"/><path d="M7 22.5 L12.2 16.2 L16.2 18.4 L21 11.2 L25.5 13.4" fill="none" stroke="#e2b56a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25.5" cy="13.4" r="1.35" fill="#e2b56a"/></svg>
+      <span class="url">rb365.github.io/gpu-price-index</span>
+    </span>
+    <span>Public list prices · free CSV archive</span>
+  </footer>
+</body>
+</html>
