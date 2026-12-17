@@ -5,11 +5,15 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  WINDOWS,
   addDays,
   benchmarkQuotes,
   billingClass,
   billingLabel,
   buildModel,
+  compareRef,
+  dateRef,
+  defaultWindowId,
   describeChange,
   describeGroupChange,
   formatAvg,
@@ -21,12 +25,14 @@ import {
   groupAverage,
   groupHistory,
   latestFetchRows,
+  nearestSnapshot,
   parseCsv,
   pctChange,
   priceNumber,
   usdParts,
   weekday,
   windowById,
+  windowStatus,
 } from "../logic.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,11 +64,14 @@ function row(date, price, extra = {}) {
   };
 }
 
-test("calendar offsets used for 1d, 1w, 1m, and 3m", () => {
+test("calendar offsets used for 1d, 1w, 1m, 3m, 6m, and 1y", () => {
+  assert.deepEqual(WINDOWS.map((window) => [window.short, window.days]), [["1D", 1], ["1W", 7], ["1M", 30], ["3M", 90], ["6M", 180], ["1Y", 365]]);
   assert.equal(addDays("2026-12-16", -1), "2026-12-15");
   assert.equal(addDays("2026-12-16", -7), "2026-12-09");
   assert.equal(addDays("2026-12-16", -30), "2026-11-16");
   assert.equal(addDays("2026-12-16", -90), "2026-09-17");
+  assert.equal(addDays("2026-12-16", -180), "2026-06-19");
+  assert.equal(addDays("2026-12-16", -365), "2025-12-16");
   assert.equal(addDays("2026-03-01", -1), "2026-02-28");
   assert.equal(weekday("2026-12-16"), "Wednesday");
   assert.equal(weekday("2026-12-17"), "Thursday");
@@ -411,4 +420,80 @@ test("a group with a new quote and a missing day stays apples to apples", () => 
   assert.equal(`${d.main} (${d.was})`, "No quote priced both days (today and 15 Dec)");
   assert.equal(groupAverage(card, "1w").status, "no-file");
   assert.deepEqual(groupHistory(model, card).map((point) => point.value), [null, null, 6]);
+});
+
+function dayRange(from, to, { skip = [] } = {}) {
+  const out = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) if (!skip.includes(date)) out.push(date);
+  return out;
+}
+
+test("the default window is 1 month, falling back to the longest shorter window with a snapshot", () => {
+  const dates = readArchive({ through: FROZEN_THROUGH }).manifest.dates.filter((date) => date <= FROZEN_THROUGH);
+  assert.equal(defaultWindowId(dates), "1m");
+  assert.equal(defaultWindowId(dayRange("2026-12-06", "2026-12-16")), "1w");
+  assert.equal(defaultWindowId(dayRange("2026-12-14", "2026-12-16")), "1d");
+  assert.equal(defaultWindowId(dayRange("2026-11-01", "2026-12-16", { skip: ["2026-11-16"] })), "1w");
+  assert.equal(defaultWindowId(["2026-12-16"]), "1m");
+});
+
+test("window buttons switch on once the archive reaches back far enough", () => {
+  const dates = readArchive({ through: FROZEN_THROUGH }).manifest.dates.filter((date) => date <= FROZEN_THROUGH);
+  const status = (list) => WINDOWS.map((window) => {
+    const s = windowStatus(window.id, list);
+    return s.enabled ? window.id : `${window.id} (${s.note})`;
+  });
+  assert.deepEqual(status(dates), ["1d", "1w", "1m", "3m (archive starts 15 Nov)", "6m (archive starts 15 Nov)", "1y (archive starts 15 Nov)"]);
+  // 3 months needs a first day on or before 17 Sep; a day later it is still off.
+  assert.equal(windowStatus("3m", dayRange("2026-09-17", "2026-12-16")).enabled, true);
+  assert.equal(windowStatus("3m", dayRange("2026-09-18", "2026-12-16")).enabled, false);
+  assert.deepEqual(status(["2025-12-01", ...dayRange("2026-06-01", "2026-12-16")]), ["1d", "1w", "1m", "3m", "6m", "1y"]);
+  // Enabled with a missing day: the button works and the rows say there is no file.
+  const gap = windowStatus("1w", dayRange("2026-11-15", "2026-12-16", { skip: ["2026-12-09"] }));
+  assert.equal(gap.enabled && !gap.hasSnapshot, true);
+  assert.equal(compareRef("3m", dates), null);
+  assert.equal(compareRef("1m", dates).thenDate, "2026-11-16");
+});
+
+test("a picked day without a snapshot compares with the nearest earlier one and says so", () => {
+  const { days } = readArchive({ through: FROZEN_THROUGH });
+  const kept = days.filter((day) => day.date !== "2026-12-01" && day.date !== "2026-12-02");
+  const dates = kept.map((day) => day.date);
+  const model = buildModel(kept);
+  const refs = { firstDate: dates[0], refDate: model.latestDate };
+
+  assert.equal(nearestSnapshot("2026-12-02", dates), "2026-11-30");
+  assert.equal(nearestSnapshot("2026-12-03", dates), "2026-12-03");
+  assert.equal(nearestSnapshot("2026-11-14", dates), null);
+
+  const exact = compareRef("2026-11-30", dates);
+  assert.equal(exact.thenDate, "2026-11-30");
+  assert.equal(exact.nearest, false);
+  const near = compareRef("2026-12-01", dates);
+  assert.equal(near.thenDate, "2026-11-30");
+  assert.equal(near.nearest, true);
+  for (const bad of ["2026-11-14", "2026-12-16", "2026-12-20", "2026-02-30", "30 Nov", "", null]) {
+    assert.equal(compareRef(bad, dates), null, String(bad));
+  }
+  assert.equal(dateRef("2026-12-15", dates).thenDate, "2026-12-15");
+
+  const cards = benchmarkQuotes(model, [exact, near]);
+  const spot = cards[0].quotes.find((quote) => quote.billingLabel === "Spot average");
+  const line = (d) => [d.arrow, d.main, d.vs, d.was && `(${d.was})`].filter(Boolean).join(" ");
+  assert.equal(line(describeChange(spot.comparisons[exact.id], exact, refs)), "▼ 7.1% cheaper than 30 Nov (was $3.7573)");
+  assert.equal(line(describeChange(spot.comparisons[near.id], near, refs)), "▼ 7.1% cheaper than 30 Nov, the nearest snapshot to 1 Dec (was $3.7573)");
+  const onDemand = cards[0].quotes[0];
+  assert.equal(line(describeChange(onDemand.comparisons[near.id], near, refs)), "= No change vs 30 Nov, the nearest snapshot to 1 Dec (was also $6.88)");
+
+  // Group averages match quotes the same way against a picked day.
+  const group = (family) => {
+    const card = cards.find((item) => item.family === family);
+    const d = describeGroupChange(groupAverage(card, near.id), near, refs);
+    return `avg ${d.level} · ${line(d)}`;
+  };
+  assert.equal(group("H100"), "avg $5.57 · ▲ 3.8% pricier than 30 Nov, the nearest snapshot to 1 Dec (was $5.36)");
+  assert.equal(group("B300"), "avg $11.10 · ▼ 3.0% cheaper than 30 Nov, the nearest snapshot to 1 Dec (same 3 quotes: was $11.99, now $11.63)");
+
+  const blank = describeChange({ thenDate: "2026-11-30", now: 4, then: null, pct: null, status: "no-row" }, near, refs);
+  assert.equal(`${blank.main} (${blank.was})`, "No price on 30 Nov (not in the 30 Nov snapshot)");
 });

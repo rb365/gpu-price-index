@@ -24,15 +24,21 @@ export const FAMILY_ORDER = [
 ];
 
 export const WINDOWS = [
-  { id: "1d", days: 1, short: "1d", long: "1 day", ago: "1 day ago" },
-  { id: "1w", days: 7, short: "1w", long: "1 week", ago: "1 week ago" },
-  { id: "1m", days: 30, short: "1m", long: "1 month", ago: "1 month ago" },
-  { id: "3m", days: 90, short: "3m", long: "3 months", ago: "3 months ago" },
+  { id: "1d", days: 1, short: "1D", long: "1 day", ago: "1 day ago" },
+  { id: "1w", days: 7, short: "1W", long: "1 week", ago: "1 week ago" },
+  { id: "1m", days: 30, short: "1M", long: "1 month", ago: "1 month ago" },
+  { id: "3m", days: 90, short: "3M", long: "3 months", ago: "3 months ago" },
+  { id: "6m", days: 180, short: "6M", long: "6 months", ago: "6 months ago" },
+  { id: "1y", days: 365, short: "1Y", long: "1 year", ago: "1 year ago" },
 ];
+
+export const DEFAULT_WINDOW = "1m";
 
 export function windowById(id) {
   return WINDOWS.find((window) => window.id === id) || null;
 }
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const MONTHS = [
   "January",
@@ -93,6 +99,74 @@ export function formatDayCompact(iso, refIso) {
   const [y, m, d] = iso.split("-").map(Number);
   const sameYear = refIso && refIso.slice(0, 4) === iso.slice(0, 4);
   return sameYear ? `${d} ${MONTHS_SHORT[m - 1]}` : `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
+}
+
+// A window is usable once the archive reaches back to its day, so longer windows switch on by themselves
+// as the archive grows. A usable window can still land on a day without a file; the rows then say so.
+export function windowStatus(id, dates) {
+  const window = windowById(id);
+  const first = dates[0];
+  const latest = dates.at(-1);
+  const thenDate = addDays(latest, -window.days);
+  const enabled = thenDate >= first;
+  return {
+    id,
+    thenDate,
+    enabled,
+    hasSnapshot: dates.includes(thenDate),
+    note: enabled ? "" : `archive starts ${formatDayCompact(first, latest)}`,
+  };
+}
+
+// 1 month, or on a younger archive (or a missing day) the longest shorter window with a snapshot.
+export function defaultWindowId(dates) {
+  const order = [DEFAULT_WINDOW, "1w", "1d"];
+  return order.find((id) => windowStatus(id, dates).hasSnapshot)
+    ?? order.find((id) => windowStatus(id, dates).enabled)
+    ?? DEFAULT_WINDOW;
+}
+
+// The snapshot on that day, or else the closest earlier one. Null before the archive starts.
+export function nearestSnapshot(day, dates) {
+  let best = null;
+  for (const date of dates) {
+    if (date <= day && (!best || date > best)) best = date;
+  }
+  return best;
+}
+
+function windowRef(window, dates) {
+  return { ...window, kind: "window", at: window.ago, note: "", thenDate: addDays(dates.at(-1), -window.days) };
+}
+
+// A picked day from the first snapshot up to the day before the latest. A day without a file compares
+// with the nearest earlier snapshot, and the wording names both days.
+export function dateRef(day, dates) {
+  if (!ISO_DAY.test(String(day)) || addDays(day, 0) !== day) return null;
+  const latest = dates.at(-1);
+  if (day < dates[0] || day >= latest) return null;
+  const thenDate = nearestSnapshot(day, dates);
+  const nearest = thenDate !== day;
+  const ago = formatDayCompact(thenDate, latest);
+  return {
+    kind: "date",
+    id: day,
+    requested: day,
+    thenDate,
+    nearest,
+    ago,
+    at: `on ${ago}`,
+    long: formatDay(thenDate),
+    note: nearest ? `, the nearest snapshot to ${formatDayCompact(day, latest)}` : "",
+  };
+}
+
+// What ?vs= asks for: a usable window id, or a day in range. Anything else is null.
+export function compareRef(vs, dates) {
+  if (!dates?.length || !vs) return null;
+  const window = windowById(vs);
+  if (window) return windowStatus(vs, dates).enabled ? windowRef(window, dates) : null;
+  return dateRef(vs, dates);
 }
 
 export function formatUtc(iso) {
@@ -162,9 +236,13 @@ export function formatPctMagnitude(pct) {
 }
 
 // A comparison always says which way the price went, against which day, and what it was then.
+// `ref` is a window ("than 1 week ago (was $3.59 on 9 Dec)") or a picked day, which already names
+// the day ("than 30 Nov (was $3.59)") and says when it stands in for a day without a snapshot.
 // status: cheaper | pricier | same | no-now | no-file | no-row | no-then
-export function describeChange(comparison, window, { firstDate = null, refDate = null } = {}) {
+export function describeChange(comparison, ref, { firstDate = null, refDate = null } = {}) {
   const c = comparison;
+  const window = { at: ref.ago, note: "", ...ref };
+  const onDay = window.kind !== "date";
   const when = c.thenDate ? formatDayCompact(c.thenDate, refDate) : "";
   const whenLong = c.thenDate ? formatDay(c.thenDate) : "";
   const wasPrice = formatUsd(c.then);
@@ -174,15 +252,15 @@ export function describeChange(comparison, window, { firstDate = null, refDate =
     out.direction = c.status;
     out.arrow = cheaper ? "▼" : "▲";
     out.main = `${formatPctMagnitude(c.pct)} ${cheaper ? "cheaper" : "pricier"}`;
-    out.vs = `than ${window.ago}`;
-    out.was = `was ${wasPrice} on ${when}`;
+    out.vs = `than ${window.ago}${window.note}`;
+    out.was = onDay ? `was ${wasPrice} on ${when}` : `was ${wasPrice}`;
     out.sentence = `${out.main} ${out.vs}: ${formatUsd(c.now)} now, was ${wasPrice} on ${whenLong}.`;
   } else if (c.status === "same") {
     out.direction = "same";
     out.arrow = "=";
     out.main = "No change";
-    out.vs = `vs ${window.ago}`;
-    out.was = `was also ${wasPrice} on ${when}`;
+    out.vs = `vs ${window.ago}${window.note}`;
+    out.was = onDay ? `was also ${wasPrice} on ${when}` : `was also ${wasPrice}`;
     out.sentence = `No change ${out.vs}: ${formatUsd(c.now)} now and on ${whenLong}.`;
   } else {
     const cannot = `Can’t compare with ${window.ago}`;
@@ -192,7 +270,7 @@ export function describeChange(comparison, window, { firstDate = null, refDate =
       out.sentence = `${cannot}: there is no current price.${wasPrice ? ` It was ${wasPrice} on ${whenLong}.` : ""}`;
     } else if (c.status === "no-file") {
       const beforeStart = firstDate && c.thenDate && c.thenDate < firstDate;
-      out.main = `No snapshot ${window.ago}`;
+      out.main = `No snapshot ${window.at}`;
       out.was = beforeStart ? `archive starts ${formatDayCompact(firstDate, refDate)}` : `no file for ${when}`;
       out.sentence = beforeStart
         ? `${cannot}: ${whenLong} is before the archive starts on ${formatDay(firstDate)}.`
@@ -202,7 +280,7 @@ export function describeChange(comparison, window, { firstDate = null, refDate =
       out.was = `was ${wasPrice} on ${when}`;
       out.sentence = `${cannot}: the price was ${wasPrice} on ${whenLong}, so a percent change is undefined. It is ${formatUsd(c.now)} now.`;
     } else {
-      out.main = `No price ${window.ago}`;
+      out.main = `No price ${window.at}`;
       out.was = c.status === "no-row" ? `not in the ${when} snapshot` : `not listed on ${when}`;
       out.sentence = c.status === "no-row"
         ? `${cannot}: this SKU is not in the ${whenLong} snapshot.`
@@ -438,7 +516,10 @@ export function buildModel(days) {
   }
 
   function comparison(id, daysBack) {
-    const thenDate = latestDate ? addDays(latestDate, -daysBack) : null;
+    return { daysBack, ...compareOn(id, latestDate ? addDays(latestDate, -daysBack) : null) };
+  }
+
+  function compareOn(id, thenDate) {
     const now = priceNumber(rowOn(latestDate, id));
     const thenRow = rowOn(thenDate, id);
     const then = priceNumber(thenRow);
@@ -448,7 +529,7 @@ export function buildModel(days) {
     else if (!thenRow) status = "no-row";
     else if (then == null || then === 0) status = "no-then";
     else status = now < then ? "cheaper" : now > then ? "pricier" : "same";
-    return { daysBack, thenDate, now, then, pct: pctChange(now, then), status };
+    return { thenDate, now, then, pct: pctChange(now, then), status };
   }
 
   function idsForFamily(family, provider, opts = {}) {
@@ -534,6 +615,7 @@ export function buildModel(days) {
     pointsFor,
     change,
     comparison,
+    compareOn,
     idsForFamily,
     pickFlagships,
     ordered,
@@ -543,7 +625,8 @@ export function buildModel(days) {
   };
 }
 
-export function benchmarkQuotes(model) {
+// Every quote carries its comparison for each window, plus one per extra ref (a picked day), keyed by id.
+export function benchmarkQuotes(model, refs = []) {
   return BENCHMARKS.map((family) => {
     const ids = model.ordered(
       model.pickFlagships(model.idsForFamily(family, null, { latestOnly: true })),
@@ -556,6 +639,9 @@ export function benchmarkQuotes(model) {
       for (const window of WINDOWS) {
         changes[window.id] = model.change(id, window.days);
         comparisons[window.id] = model.comparison(id, window.days);
+      }
+      for (const ref of refs) {
+        if (ref?.kind === "date") comparisons[ref.id] = model.compareOn(id, ref.thenDate);
       }
       return {
         id,
@@ -614,8 +700,9 @@ export function groupAverage(card, windowId) {
   return out;
 }
 
-export function describeGroupChange(group, window, { firstDate = null, refDate = null } = {}) {
+export function describeGroupChange(group, ref, { firstDate = null, refDate = null } = {}) {
   const g = group;
+  const window = { at: ref.ago, note: "", ...ref };
   const when = g.thenDate ? formatDayCompact(g.thenDate, refDate) : "";
   const whenLong = g.thenDate ? formatDay(g.thenDate) : "";
   const subset = g.same < g.count;
@@ -631,7 +718,7 @@ export function describeGroupChange(group, window, { firstDate = null, refDate =
     out.direction = g.status;
     out.arrow = cheaper ? "▼" : "▲";
     out.main = `${formatPctMagnitude(g.pct)} ${cheaper ? "cheaper" : "pricier"}`;
-    out.vs = `than ${window.ago}`;
+    out.vs = `than ${window.ago}${window.note}`;
     out.was = subset ? `same ${quotes(g.same)}: was ${was}, now ${now}` : `was ${was}`;
     out.sentence = subset
       ? `Average ${out.main} ${out.vs}: the ${quotes(g.same)} priced on both days average ${now} now and averaged ${was} on ${whenLong}.`
@@ -640,7 +727,7 @@ export function describeGroupChange(group, window, { firstDate = null, refDate =
     out.direction = "same";
     out.arrow = "=";
     out.main = "No change";
-    out.vs = `vs ${window.ago}`;
+    out.vs = `vs ${window.ago}${window.note}`;
     out.was = subset ? `same ${quotes(g.same)}: also ${was}` : `was also ${was}`;
     out.sentence = `No change in the average ${out.vs}: ${subset ? `the ${quotes(g.same)} priced on both days averaged ${was}` : `${was}`} on both days.`;
   } else if (g.status === "no-now") {
@@ -648,7 +735,7 @@ export function describeGroupChange(group, window, { firstDate = null, refDate =
     out.sentence = "No quote for this GPU has a price today.";
   } else if (g.status === "no-file") {
     const beforeStart = firstDate && g.thenDate && g.thenDate < firstDate;
-    out.main = `No snapshot ${window.ago}`;
+    out.main = `No snapshot ${window.at}`;
     out.was = beforeStart ? `archive starts ${formatDayCompact(firstDate, refDate)}` : `no file for ${when}`;
     out.sentence = beforeStart
       ? `${cannot}: ${whenLong} is before the archive starts on ${formatDay(firstDate)}.`
