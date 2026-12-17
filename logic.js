@@ -24,11 +24,15 @@ export const FAMILY_ORDER = [
 ];
 
 export const WINDOWS = [
-  { id: "1d", days: 1, short: "1d", long: "1 day" },
-  { id: "1w", days: 7, short: "1w", long: "1 week" },
-  { id: "1m", days: 30, short: "1m", long: "1 month" },
-  { id: "3m", days: 90, short: "3m", long: "3 months" },
+  { id: "1d", days: 1, short: "1d", long: "1 day", ago: "1 day ago" },
+  { id: "1w", days: 7, short: "1w", long: "1 week", ago: "1 week ago" },
+  { id: "1m", days: 30, short: "1m", long: "1 month", ago: "1 month ago" },
+  { id: "3m", days: 90, short: "3m", long: "3 months", ago: "3 months ago" },
 ];
+
+export function windowById(id) {
+  return WINDOWS.find((window) => window.id === id) || null;
+}
 
 export const DASH = {
   "on-demand": "",
@@ -90,6 +94,13 @@ export function formatDay(iso, { short = false } = {}) {
   return `${d} ${month} ${y}`;
 }
 
+// "16 Nov", or "16 Nov 2026" when the year differs from the reference day.
+export function formatDayCompact(iso, refIso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const sameYear = refIso && refIso.slice(0, 4) === iso.slice(0, 4);
+  return sameYear ? `${d} ${MONTHS_SHORT[m - 1]}` : `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
+}
+
 export function formatFetch(stamp) {
   const m = String(stamp || "").trim().match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) (PST|PDT)$/);
   if (!m) return String(stamp || "");
@@ -119,6 +130,26 @@ export function formatPrice(value) {
   return value.toFixed(4);
 }
 
+// Exact decimal text of a parsed price, at least two decimals: 12.29 -> "$12.29", 3.4914 -> "$3.4914".
+// Trailing zeros past the cents carry no value, so 12.2900 shows as $12.29. Nothing is rounded.
+export function formatUsd(value) {
+  const parts = usdParts(value, 0);
+  return parts ? parts.text : null;
+}
+
+// Same text plus the zeros needed to line up `places` decimals in a column.
+export function usdParts(value, places = 4) {
+  if (value == null || !Number.isFinite(value)) return null;
+  const raw = String(Math.abs(value));
+  if (/e/i.test(raw)) return { text: `${value < 0 ? "-" : ""}$${Math.abs(value).toFixed(places || 2)}`, pad: "" };
+  const [whole, frac = ""] = raw.split(".");
+  const digits = frac.padEnd(2, "0");
+  return {
+    text: `${value < 0 ? "-" : ""}$${whole}.${digits}`,
+    pad: "0".repeat(Math.max(0, places - digits.length)),
+  };
+}
+
 export function pctChange(now, then) {
   if (now == null || then == null) return null;
   if (!Number.isFinite(now) || !Number.isFinite(then) || then === 0) return null;
@@ -137,6 +168,65 @@ export function formatPct(pct) {
   const body = Math.abs(pct).toFixed(2);
   if (dir === "flat") return "0.00%";
   return `${dir === "up" ? "+" : "-"}${body}%`;
+}
+
+export function formatPctMagnitude(pct) {
+  if (pct == null || !Number.isFinite(pct)) return null;
+  const a = Math.abs(pct);
+  if (a.toFixed(1) !== "0.0") return `${a.toFixed(1)}%`;
+  if (a.toFixed(2) !== "0.00") return `${a.toFixed(2)}%`;
+  return "<0.01%";
+}
+
+// A comparison always says which way the price went, against which day, and what it was then.
+// status: cheaper | pricier | same | no-now | no-file | no-row | no-then
+export function describeChange(comparison, window, { firstDate = null, refDate = null } = {}) {
+  const c = comparison;
+  const when = c.thenDate ? formatDayCompact(c.thenDate, refDate) : "";
+  const whenLong = c.thenDate ? formatDay(c.thenDate) : "";
+  const wasPrice = formatUsd(c.then);
+  const out = { status: c.status, direction: "na", arrow: "", main: "", vs: "", was: "", sentence: "" };
+  if (c.status === "cheaper" || c.status === "pricier") {
+    const cheaper = c.status === "cheaper";
+    out.direction = c.status;
+    out.arrow = cheaper ? "▼" : "▲";
+    out.main = `${formatPctMagnitude(c.pct)} ${cheaper ? "cheaper" : "pricier"}`;
+    out.vs = `than ${window.ago}`;
+    out.was = `was ${wasPrice} on ${when}`;
+    out.sentence = `${out.main} ${out.vs}: ${formatUsd(c.now)} now, was ${wasPrice} on ${whenLong}.`;
+  } else if (c.status === "same") {
+    out.direction = "same";
+    out.arrow = "=";
+    out.main = "No change";
+    out.vs = `vs ${window.ago}`;
+    out.was = `was also ${wasPrice} on ${when}`;
+    out.sentence = `No change ${out.vs}: ${formatUsd(c.now)} now and on ${whenLong}.`;
+  } else {
+    const cannot = `Can’t compare with ${window.ago}`;
+    if (c.status === "no-now") {
+      out.main = "Not listed now";
+      out.was = wasPrice ? `was ${wasPrice} on ${when}` : `no price on ${when} either`;
+      out.sentence = `${cannot}: there is no current price.${wasPrice ? ` It was ${wasPrice} on ${whenLong}.` : ""}`;
+    } else if (c.status === "no-file") {
+      const beforeStart = firstDate && c.thenDate && c.thenDate < firstDate;
+      out.main = `No snapshot ${window.ago}`;
+      out.was = beforeStart ? `archive starts ${formatDayCompact(firstDate, refDate)}` : `no file for ${when}`;
+      out.sentence = beforeStart
+        ? `${cannot}: ${whenLong} is before the archive starts on ${formatDay(firstDate)}.`
+        : `${cannot}: there is no snapshot for ${whenLong}.`;
+    } else if (c.status === "no-then" && c.then === 0) {
+      out.main = `No percent change vs ${window.ago}`;
+      out.was = `was ${wasPrice} on ${when}`;
+      out.sentence = `${cannot}: the price was ${wasPrice} on ${whenLong}, so a percent change is undefined. It is ${formatUsd(c.now)} now.`;
+    } else {
+      out.main = `No price ${window.ago}`;
+      out.was = c.status === "no-row" ? `not in the ${when} snapshot` : `not listed on ${when}`;
+      out.sentence = c.status === "no-row"
+        ? `${cannot}: this SKU is not in the ${whenLong} snapshot.`
+        : `${cannot}: the price was blank on ${whenLong}.`;
+    }
+  }
+  return out;
 }
 
 export function gpuFamily(sku) {
@@ -382,6 +472,20 @@ export function buildModel(days) {
     return pctChange(priceNumber(rowOn(latestDate, id)), priceNumber(rowOn(thenDate, id)));
   }
 
+  function comparison(id, daysBack) {
+    const thenDate = latestDate ? addDays(latestDate, -daysBack) : null;
+    const now = priceNumber(rowOn(latestDate, id));
+    const thenRow = rowOn(thenDate, id);
+    const then = priceNumber(thenRow);
+    let status;
+    if (now == null) status = "no-now";
+    else if (!thenDate || !present.has(thenDate)) status = "no-file";
+    else if (!thenRow) status = "no-row";
+    else if (then == null || then === 0) status = "no-then";
+    else status = now < then ? "cheaper" : now > then ? "pricier" : "same";
+    return { daysBack, thenDate, now, then, pct: pctChange(now, then), status };
+  }
+
   function idsForFamily(family, provider, opts = {}) {
     const source = opts.latestOnly && latestDate ? byDate.get(latestDate) : rep;
     if (!source) return [];
@@ -464,6 +568,7 @@ export function buildModel(days) {
     rowOn,
     pointsFor,
     change,
+    comparison,
     idsForFamily,
     pickFlagships,
     ordered,
@@ -482,7 +587,11 @@ export function benchmarkQuotes(model) {
       const latestRow = model.rowOn(model.latestDate, id);
       const row = latestRow || model.rep.get(id);
       const changes = {};
-      for (const window of WINDOWS) changes[window.id] = model.change(id, window.days);
+      const comparisons = {};
+      for (const window of WINDOWS) {
+        changes[window.id] = model.change(id, window.days);
+        comparisons[window.id] = model.comparison(id, window.days);
+      }
       return {
         id,
         row,
@@ -495,10 +604,60 @@ export function benchmarkQuotes(model) {
         region: regionLabel(row.billing),
         price: latestRow ? priceNumber(latestRow) : null,
         changes,
+        comparisons,
       };
     });
     return { family, quotes };
   });
+}
+
+// Flagship quotes whose price moved over the window, largest move first.
+export function biggestMovers(cards, windowId) {
+  const moved = [];
+  for (const card of cards) {
+    for (const quote of card.quotes) {
+      const c = quote.comparisons[windowId];
+      if (c && (c.status === "cheaper" || c.status === "pricier")) moved.push(quote);
+    }
+  }
+  return moved.sort((a, b) => {
+    const diff = Math.abs(b.comparisons[windowId].pct) - Math.abs(a.comparisons[windowId].pct);
+    if (diff) return diff;
+    return familyRank(a.family) - familyRank(b.family)
+      || providerRank(a.provider) - providerRank(b.provider)
+      || billingRank(a.billing) - billingRank(b.billing);
+  });
+}
+
+function lowest(quotes) {
+  if (!quotes.length) return null;
+  const min = Math.min(...quotes.map((quote) => quote.price));
+  return { price: min, quotes: quotes.filter((quote) => quote.price === min) };
+}
+
+// Level and direction for one benchmark GPU, from listed quotes only. Nothing is averaged.
+export function summarizeFamily(card, windowId) {
+  const priced = card.quotes.filter((quote) => quote.price != null);
+  const onDemand = priced.filter((quote) => quote.billing === "on-demand");
+  const spot = priced.filter((quote) => quote.billing === "spot");
+  const counts = { cheaper: 0, pricier: 0, same: 0, na: 0 };
+  for (const quote of card.quotes) {
+    const status = quote.comparisons[windowId]?.status;
+    if (status === "cheaper" || status === "pricier" || status === "same") counts[status] += 1;
+    else counts.na += 1;
+  }
+  return {
+    family: card.family,
+    onDemand: {
+      low: lowest(onDemand),
+      max: onDemand.length ? Math.max(...onDemand.map((quote) => quote.price)) : null,
+      count: onDemand.length,
+      providers: new Set(onDemand.map((quote) => quote.provider)).size,
+    },
+    spot: { low: lowest(spot), count: spot.length },
+    unlisted: card.quotes.length - priced.length,
+    counts,
+  };
 }
 
 const VARIANT_DASH = ["", "2 3", "7 3 1.5 3", "1 2"];
@@ -549,7 +708,11 @@ export function selectSeries(model, options) {
     const n = seen.get(series.groupKey) || 0;
     series.variant = n;
     seen.set(series.groupKey, n + 1);
-    series.label = seriesLabel(series.row, counts.get(series.groupKey) > 1);
+    const disambiguate = counts.get(series.groupKey) > 1;
+    // In the provider view every line shares the provider, so the GPU names the line instead.
+    series.label = options.view === "provider"
+      ? `${series.family} · ${series.billingLabel}${disambiguate ? ` · ${shortConfig(series.row)}` : ""}`
+      : seriesLabel(series.row, disambiguate);
     series.dash = n === 0 ? DASH[series.billing] || "" : VARIANT_DASH[n] || "2 2";
   }
   return preliminary;
