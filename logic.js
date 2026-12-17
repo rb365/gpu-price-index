@@ -1,0 +1,556 @@
+// Pure data helpers for the GPU Price Index.
+// Blank prices stay null. Nothing here fills, carries forward, or averages a gap.
+
+export const BENCHMARKS = ["H100", "H200", "B200", "B300"];
+
+export const PROVIDER_ORDER = ["AWS", "Azure", "CoreWeave", "Lambda", "Nebius"];
+
+export const BILLING_ORDER = ["on-demand", "spot", "low-priority"];
+
+export const FAMILY_ORDER = [
+  "H100",
+  "H200",
+  "B200",
+  "B300",
+  "GH200",
+  "A100",
+  "A10",
+  "A6000",
+  "L40S",
+  "L40",
+  "RTX PRO 6000",
+  "V100",
+  "Quadro RTX 6000",
+];
+
+export const WINDOWS = [
+  { id: "1d", days: 1, short: "1d", long: "1 day" },
+  { id: "1w", days: 7, short: "1w", long: "1 week" },
+  { id: "1m", days: 30, short: "1m", long: "1 month" },
+  { id: "3m", days: 90, short: "3m", long: "3 months" },
+];
+
+export const DASH = {
+  "on-demand": "",
+  spot: "5 4",
+  "low-priority": "1.5 3",
+};
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function providerRank(name) {
+  const i = PROVIDER_ORDER.indexOf(name);
+  return i === -1 ? PROVIDER_ORDER.length + 1 : i;
+}
+
+export function billingRank(cls) {
+  const i = BILLING_ORDER.indexOf(cls);
+  return i === -1 ? BILLING_ORDER.length + 1 : i;
+}
+
+export function familyRank(name) {
+  const i = FAMILY_ORDER.indexOf(name);
+  return i === -1 ? FAMILY_ORDER.length + 1 : i;
+}
+
+export function addDays(iso, delta) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  const y2 = dt.getUTCFullYear();
+  const m2 = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d2 = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y2}-${m2}-${d2}`;
+}
+
+export function weekday(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+}
+
+export function formatDay(iso, { short = false } = {}) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const month = (short ? MONTHS_SHORT : MONTHS)[m - 1];
+  return `${d} ${month} ${y}`;
+}
+
+export function formatFetch(stamp) {
+  const m = String(stamp || "").trim().match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) (PST|PDT)$/);
+  if (!m) return String(stamp || "");
+  return `${formatDay(`${m[1]}-${m[2]}-${m[3]}`)}, ${m[4]}:${m[5]} ${m[6]}`;
+}
+
+export function formatUtc(iso) {
+  const m = String(iso || "").match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return String(iso || "");
+  return `${formatDay(m[1])}, ${m[2]}:${m[3]} UTC`;
+}
+
+export function numberOrNull(raw) {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (!s || !/^-?\d+(\.\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function priceNumber(row) {
+  return numberOrNull(row?.price_usd_per_gpu_hour);
+}
+
+export function formatPrice(value) {
+  if (value == null || !Number.isFinite(value)) return null;
+  return value.toFixed(4);
+}
+
+export function pctChange(now, then) {
+  if (now == null || then == null) return null;
+  if (!Number.isFinite(now) || !Number.isFinite(then) || then === 0) return null;
+  return ((now - then) / then) * 100;
+}
+
+export function changeDirection(pct) {
+  if (pct == null || !Number.isFinite(pct)) return "na";
+  if (Math.abs(pct).toFixed(2) === "0.00") return "flat";
+  return pct > 0 ? "up" : "down";
+}
+
+export function formatPct(pct) {
+  const dir = changeDirection(pct);
+  if (dir === "na") return null;
+  const body = Math.abs(pct).toFixed(2);
+  if (dir === "flat") return "0.00%";
+  return `${dir === "up" ? "+" : "-"}${body}%`;
+}
+
+export function gpuFamily(sku) {
+  const s = String(sku || "");
+  const u = s.toUpperCase();
+  if (u.includes("GH200")) return "GH200";
+  if (u.includes("GB300") || /\bB300\b/.test(u)) return "B300";
+  if (u.includes("GB200") || /\bB200\b/.test(u)) return "B200";
+  if (u.includes("H200")) return "H200";
+  if (u.includes("H100")) return "H100";
+  if (u.includes("A100")) return "A100";
+  if (/\bA10\b/.test(u)) return "A10";
+  if (u.includes("A6000")) return "A6000";
+  if (u.includes("L40S")) return "L40S";
+  if (/\bL40\b/.test(u)) return "L40";
+  if (u.includes("RTX PRO 6000")) return "RTX PRO 6000";
+  if (u.includes("V100")) return "V100";
+  if (u.includes("QUADRO") || u.includes("RTX 6000")) return "Quadro RTX 6000";
+  const cleaned = s.replace(/^NVIDIA\s+/i, "").trim();
+  return cleaned || "Other";
+}
+
+export function billingClass(billing) {
+  const b = String(billing || "").toLowerCase();
+  if (b.includes("low-priority") || b.includes("low priority")) return "low-priority";
+  if (b.includes("spot")) return "spot";
+  return "on-demand";
+}
+
+export function billingLabel(billing) {
+  const cls = billingClass(billing);
+  if (cls === "low-priority") return "Low priority";
+  if (cls === "spot") {
+    return String(billing).toLowerCase().includes("average") ? "Spot average" : "Spot";
+  }
+  return "On-demand";
+}
+
+export function regionLabel(billing) {
+  const b = String(billing || "").toLowerCase();
+  if (b.includes("us-east-1")) return "us-east-1";
+  if (b.includes("east us")) return "East US";
+  if (b.includes("us table")) return "US";
+  return "";
+}
+
+export function flagshipScore(row) {
+  const sku = String(row.sku || "").toUpperCase();
+  const gpu = Number.parseInt(row.gpu_count, 10);
+  const hasGpu = Number.isFinite(gpu);
+  let score = 0;
+  if (sku.includes("HGX")) score += 1000;
+  if (hasGpu && gpu === 8) score += 800;
+  if (hasGpu) score += gpu * 10;
+  if (sku.includes("NVL72")) score -= 500;
+  if (sku.includes("GB200") || sku.includes("GB300")) score -= 400;
+  if (sku.includes("PCIE")) score -= 200;
+  if (sku.includes("SXM")) score += 50;
+  return score;
+}
+
+export function compareFlagship(a, b) {
+  const byScore = flagshipScore(b) - flagshipScore(a);
+  if (byScore) return byScore;
+  const ap = priceNumber(a) == null ? 1 : 0;
+  const bp = priceNumber(b) == null ? 1 : 0;
+  if (ap !== bp) return ap - bp;
+  return String(a.sku).localeCompare(String(b.sku)) || String(a.notes || "").localeCompare(String(b.notes || ""));
+}
+
+export function shortConfig(row) {
+  const sku = String(row.sku || "");
+  const gpu = String(row.gpu_count || "").trim();
+  const inst = sku.match(/^([A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)\s*\(/);
+  let name;
+  if (inst) name = inst[1];
+  else {
+    name = sku.replace(/^NVIDIA\s+/i, "").replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+    if (name.length > 34) name = `${name.slice(0, 32)}…`;
+  }
+  return gpu ? `${name} ×${gpu}` : name;
+}
+
+export function seriesLabel(row, disambiguate) {
+  const base = `${row.provider} · ${billingLabel(row.billing)}`;
+  return disambiguate ? `${base} · ${shortConfig(row)}` : base;
+}
+
+// PST is UTC−8, PDT is UTC−7. Returns a comparable UTC millisecond instant.
+export function fetchSortKey(stamp) {
+  const m = String(stamp || "").trim().match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) (PST|PDT)$/);
+  if (!m) return Number.NEGATIVE_INFINITY;
+  const off = m[6] === "PDT" ? 7 : 8;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] + off, +m[5]);
+}
+
+export function latestFetchRows(rows) {
+  if (!rows || !rows.length) return [];
+  let bestKey = Number.NEGATIVE_INFINITY;
+  let bestStamp = null;
+  for (const row of rows) {
+    const key = fetchSortKey(row.fetched_at_pt);
+    if (bestStamp == null || key > bestKey) {
+      bestKey = key;
+      bestStamp = row.fetched_at_pt;
+    }
+  }
+  return rows.filter((row) => row.fetched_at_pt === bestStamp);
+}
+
+export function parseCsv(text) {
+  let src = String(text || "");
+  if (src.charCodeAt(0) === 0xfeff) src = src.slice(1);
+  const table = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += c;
+      }
+      continue;
+    }
+    if (c === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (c === ",") {
+      row.push(field);
+      field = "";
+      continue;
+    }
+    if (c === "\n" || c === "\r") {
+      if (c === "\r" && src[i + 1] === "\n") i += 1;
+      row.push(field);
+      field = "";
+      if (!(row.length === 1 && row[0] === "")) table.push(row);
+      row = [];
+      continue;
+    }
+    field += c;
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    if (!(row.length === 1 && row[0] === "")) table.push(row);
+  }
+  if (!table.length) return [];
+  const header = table[0].map((cell) => cell.trim());
+  return table.slice(1).filter((cells) => cells.some((cell) => cell !== "")).map((cells) => {
+    const obj = {};
+    for (let i = 0; i < header.length; i++) obj[header[i]] = cells[i] ?? "";
+    return obj;
+  });
+}
+
+export function buildCalendar(dates) {
+  const sorted = [...new Set(dates)].filter(Boolean).sort();
+  if (!sorted.length) return [];
+  const have = new Set(sorted);
+  const out = [];
+  let cur = sorted[0];
+  const end = sorted[sorted.length - 1];
+  for (let guard = 0; guard < 8000 && cur <= end; guard += 1) {
+    out.push({ date: cur, present: have.has(cur) });
+    cur = addDays(cur, 1);
+  }
+  return out;
+}
+
+function baseKey(row) {
+  return [row.provider, row.sku, row.gpu_count, row.billing].join("\u001f");
+}
+
+export function buildModel(days) {
+  const cleaned = [...(days || [])]
+    .map((day) => ({ date: day.date, rows: latestFetchRows(day.rows || []) }))
+    .filter((day) => day.date)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+  const fileDates = cleaned.map((day) => day.date);
+  const calendar = buildCalendar(fileDates).map((day) => day.date);
+  const present = new Set(fileDates);
+  const latestDate = fileDates.length ? fileDates[fileDates.length - 1] : null;
+
+  const dupBases = new Set();
+  const grouped = cleaned.map((day) => {
+    const groups = new Map();
+    for (const row of day.rows) {
+      const key = baseKey(row);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    for (const [key, list] of groups) {
+      if (list.length > 1) dupBases.add(key);
+    }
+    return { date: day.date, groups };
+  });
+
+  function idOf(row) {
+    const key = baseKey(row);
+    return dupBases.has(key) ? `${key}\u001f${row.notes}` : key;
+  }
+
+  const byDate = new Map();
+  const rep = new Map();
+  for (const day of grouped) {
+    const index = new Map();
+    for (const list of day.groups.values()) {
+      for (const row of list) {
+        const id = idOf(row);
+        index.set(id, row);
+        rep.set(id, row);
+      }
+    }
+    byDate.set(day.date, index);
+  }
+
+  function rowOn(date, id) {
+    if (!date || !present.has(date)) return null;
+    return byDate.get(date)?.get(id) ?? null;
+  }
+
+  function pointsFor(id) {
+    return calendar.map((date) => {
+      const inArchive = present.has(date);
+      const row = inArchive ? (byDate.get(date)?.get(id) ?? null) : null;
+      return { date, inArchive, value: row ? priceNumber(row) : null };
+    });
+  }
+
+  function change(id, daysBack) {
+    if (!latestDate) return null;
+    const thenDate = addDays(latestDate, -daysBack);
+    return pctChange(priceNumber(rowOn(latestDate, id)), priceNumber(rowOn(thenDate, id)));
+  }
+
+  function idsForFamily(family, provider, opts = {}) {
+    const source = opts.latestOnly && latestDate ? byDate.get(latestDate) : rep;
+    if (!source) return [];
+    const ids = [];
+    for (const [id, row] of source) {
+      if (gpuFamily(row.sku) !== family) continue;
+      if (provider && row.provider !== provider) continue;
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  function pickFlagships(ids) {
+    const groups = new Map();
+    for (const id of ids) {
+      const row = rep.get(id);
+      if (!row) continue;
+      const g = `${row.provider}\u001f${billingClass(row.billing)}`;
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(id);
+    }
+    const chosen = [];
+    for (const list of groups.values()) {
+      list.sort((a, b) => compareFlagship(rep.get(a), rep.get(b)));
+      chosen.push(list[0]);
+    }
+    return chosen;
+  }
+
+  function ordered(ids) {
+    return [...ids].sort((a, b) => {
+      const ra = rep.get(a);
+      const rb = rep.get(b);
+      const p = providerRank(ra.provider) - providerRank(rb.provider);
+      if (p) return p;
+      if (providerRank(ra.provider) === providerRank(rb.provider)) {
+        const byName = String(ra.provider).localeCompare(String(rb.provider));
+        if (byName) return byName;
+      }
+      const bill = billingRank(billingClass(ra.billing)) - billingRank(billingClass(rb.billing));
+      if (bill) return bill;
+      const fa = gpuFamily(ra.sku);
+      const fb = gpuFamily(rb.sku);
+      const fam = familyRank(fa) - familyRank(fb);
+      if (fam) return fam;
+      const byFamily = fa.localeCompare(fb);
+      if (byFamily) return byFamily;
+      const sku = String(ra.sku).localeCompare(String(rb.sku));
+      if (sku) return sku;
+      return String(ra.gpu_count).localeCompare(String(rb.gpu_count), "en", { numeric: true });
+    });
+  }
+
+  function families() {
+    const set = new Set();
+    for (const row of rep.values()) set.add(gpuFamily(row.sku));
+    return [...set].sort((a, b) => familyRank(a) - familyRank(b) || a.localeCompare(b));
+  }
+
+  function providers() {
+    const set = new Set();
+    for (const row of rep.values()) set.add(row.provider);
+    return [...set].sort((a, b) => providerRank(a) - providerRank(b) || a.localeCompare(b));
+  }
+
+  function latestRows() {
+    if (!latestDate) return [];
+    const index = byDate.get(latestDate);
+    if (!index) return [];
+    return [...index.entries()].map(([id, row]) => ({ id, row }));
+  }
+
+  return {
+    latestDate,
+    calendar,
+    present,
+    byDate,
+    rep,
+    idOf,
+    rowOn,
+    pointsFor,
+    change,
+    idsForFamily,
+    pickFlagships,
+    ordered,
+    families,
+    providers,
+    latestRows,
+  };
+}
+
+export function benchmarkQuotes(model) {
+  return BENCHMARKS.map((family) => {
+    const ids = model.ordered(
+      model.pickFlagships(model.idsForFamily(family, null, { latestOnly: true })),
+    );
+    const quotes = ids.map((id) => {
+      const latestRow = model.rowOn(model.latestDate, id);
+      const row = latestRow || model.rep.get(id);
+      const changes = {};
+      for (const window of WINDOWS) changes[window.id] = model.change(id, window.days);
+      return {
+        id,
+        row,
+        provider: row.provider,
+        sku: row.sku,
+        gpuCount: row.gpu_count,
+        family,
+        billing: billingClass(row.billing),
+        billingLabel: billingLabel(row.billing),
+        region: regionLabel(row.billing),
+        price: latestRow ? priceNumber(latestRow) : null,
+        changes,
+      };
+    });
+    return { family, quotes };
+  });
+}
+
+const VARIANT_DASH = ["", "2 3", "7 3 1.5 3", "1 2"];
+
+export function selectSeries(model, options) {
+  const billingOn = options.billing || { "on-demand": true, spot: true, "low-priority": true };
+  const latestOnly = options.scope !== "all";
+  let ids = [];
+  if (options.view === "provider") {
+    for (const family of BENCHMARKS) {
+      let list = model.idsForFamily(family, options.provider, { latestOnly });
+      if (latestOnly) list = model.pickFlagships(list);
+      ids.push(...list);
+    }
+  } else {
+    let list = model.idsForFamily(options.gpu, null, { latestOnly });
+    if (latestOnly) list = model.pickFlagships(list);
+    ids = list;
+  }
+  ids = model.ordered(ids.filter((id) => billingOn[billingClass(model.rep.get(id).billing)]));
+
+  const preliminary = [];
+  for (const id of ids) {
+    const row = model.rep.get(id);
+    const points = model.pointsFor(id);
+    if (!points.some((point) => point.value != null)) continue;
+    const latestRow = model.rowOn(model.latestDate, id);
+    preliminary.push({
+      id,
+      row,
+      provider: row.provider,
+      family: gpuFamily(row.sku),
+      billing: billingClass(row.billing),
+      billingLabel: billingLabel(row.billing),
+      points,
+      latest: latestRow ? priceNumber(latestRow) : null,
+    });
+  }
+
+  const counts = new Map();
+  for (const series of preliminary) {
+    const key = `${series.provider}|${series.billing}|${series.family}`;
+    series.groupKey = key;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const seen = new Map();
+  for (const series of preliminary) {
+    const n = seen.get(series.groupKey) || 0;
+    series.variant = n;
+    seen.set(series.groupKey, n + 1);
+    series.label = seriesLabel(series.row, counts.get(series.groupKey) > 1);
+    series.dash = n === 0 ? DASH[series.billing] || "" : VARIANT_DASH[n] || "2 2";
+  }
+  return preliminary;
+}

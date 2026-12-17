@@ -1,0 +1,55 @@
+fetched_at_pt,provider,sku,gpu_count,billing,price_usd_per_gpu_hour,price_usd_per_instance_hour,source_url,notes
+2026-11-26 08:16 PST,Lambda,NVIDIA HGX B200,8,"on-demand list, per GPU-hour",7.69,61.52,https://lambda.com/instances,vCPUs=208; RAM=2900 GiB; VRAM/GPU=180 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA HGX H100,8,"on-demand list, per GPU-hour",4.59,36.72,https://lambda.com/instances,vCPUs=208; RAM=1800 GiB; VRAM/GPU=80 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA HGX A100,8,"on-demand list, per GPU-hour",3.19,25.52,https://lambda.com/instances,vCPUs=240; RAM=1800 GiB; VRAM/GPU=80 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA HGX A100,4,"on-demand list, per GPU-hour",1.99,7.96,https://lambda.com/instances,vCPUs=124; RAM=1800 GiB; VRAM/GPU=40 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA Tesla V100,2,"on-demand list, per GPU-hour",0.79,1.58,https://lambda.com/instances,vCPUs=88; RAM=448 GiB; VRAM/GPU=16 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA B200 SXM6,4,"on-demand list, per GPU-hour",7.79,31.16,https://lambda.com/instances,vCPUs=104; RAM=1440 GiB; VRAM/GPU=180 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA H100 SXM,4,"on-demand list, per GPU-hour",4.69,18.76,https://lambda.com/instances,vCPUs=104; RAM=900 GiB; VRAM/GPU=80 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A100 PCIe,4,"on-demand list, per GPU-hour",1.99,7.96,https://lambda.com/instances,vCPUs=120; RAM=900 GiB; VRAM/GPU=40 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A6000,2,"on-demand list, per GPU-hour",1.09,2.18,https://lambda.com/instances,vCPUs=56; RAM=400 GiB; VRAM/GPU=48 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA B200 SXM6,2,"on-demand list, per GPU-hour",7.89,15.78,https://lambda.com/instances,vCPUs=52; RAM=720 GiB; VRAM/GPU=180 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA H100 SXM,2,"on-demand list, per GPU-hour",4.79,9.58,https://lambda.com/instances,vCPUs=52; RAM=450 GiB; VRAM/GPU=80 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A100 PCIe,2,"on-demand list, per GPU-hour",1.99,3.98,https://lambda.com/instances,vCPUs=60; RAM=450 GiB; VRAM/GPU=40 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A6000,1,"on-demand list, per GPU-hour",1.09,1.09,https://lambda.com/instances,vCPUs=28; RAM=200 GiB; VRAM/GPU=48 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA B200 SXM6,1,"on-demand list, per GPU-hour",7.99,7.99,https://lambda.com/instances,vCPUs=26; RAM=360 GiB; VRAM/GPU=180 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA GH200,1,"on-demand list, per GPU-hour",2.59,2.59,https://lambda.com/instances,vCPUs=64; RAM=432 GiB; VRAM/GPU=96 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA H100 SXM,1,"on-demand list, per GPU-hour",4.89,4.89,https://lambda.com/instances,vCPUs=26; RAM=225 GiB; VRAM/GPU=80 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA H100 PCIe,1,"on-demand list, per GPU-hour",3.79,3.79,https://lambda.com/instances,vCPUs=26; RAM=225 GiB; VRAM/GPU=80 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A100 SXM,1,"on-demand list, per GPU-hour",1.99,1.99,https://lambda.com/instances,vCPUs=30; RAM=220 GiB; VRAM/GPU=40 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A100 PCIe,1,"on-demand list, per GPU-hour",1.99,1.99,https://lambda.com/instances,vCPUs=30; RAM=225 GiB; VRAM/GPU=40 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A10,1,"on-demand list, per GPU-hour",1.29,1.29,https://lambda.com/instances,vCPUs=30; RAM=226 GiB; VRAM/GPU=24 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA A6000,1,"on-demand list, per GPU-hour",1.09,1.09,https://lambda.com/instances,vCPUs=14; RAM=100 GiB; VRAM/GPU=48 GB
+2026-11-26 08:16 PST,Lambda,NVIDIA Quadro RTX 6000,1,"on-demand list, per GPU-hour",0.69,0.69,https://lambda.com/instances,vCPUs=14; RAM=46 GiB; VRAM/GPU=24 GB
+2026-11-26 08:16 PST,Nebius,NVIDIA GB300 NVL72,,"on-demand list, per GPU-hour",,,https://nebius.com/prices,vCPUs=112; RAM_GB=800; preemptible=-; ondemand_raw=Contact us
+2026-11-26 08:16 PST,Nebius,NVIDIA HGX B300,,"on-demand list, per GPU-hour",9.50,,https://nebius.com/prices,vCPUs=24; RAM_GB=346; preemptible=from $0.99; ondemand_raw=$9.50
+2026-11-26 08:16 PST,Nebius,NVIDIA GB200 NVL72,,"on-demand list, per GPU-hour",,,https://nebius.com/prices,vCPUs=112; RAM_GB=800; preemptible=-; ondemand_raw=Contact us
+2026-11-26 08:16 PST,Nebius,NVIDIA HGX B200,,"on-demand list, per GPU-hour",8.50,,https://nebius.com/prices,vCPUs=20; RAM_GB=224; preemptible=from $0.99; ondemand_raw=$8.50
+2026-11-26 08:16 PST,Nebius,NVIDIA HGX H200,,"on-demand list, per GPU-hour",5.40,,https://nebius.com/prices,vCPUs=16; RAM_GB=200; preemptible=from $0.79; ondemand_raw=$5.40
+2026-11-26 08:16 PST,Nebius,NVIDIA HGX H100,,"on-demand list, per GPU-hour",4.50,,https://nebius.com/prices,vCPUs=16; RAM_GB=200; preemptible=from $0.79; ondemand_raw=$4.50
+2026-11-26 08:16 PST,Nebius,NVIDIA RTX PRO 6000,,"on-demand list, per GPU-hour",1.80,,https://nebius.com/prices,vCPUs=24; RAM_GB=218; preemptible=from $0.79; ondemand_raw=$1.80
+2026-11-26 08:16 PST,Nebius,NVIDIA L40S with Intel CPU,,"on-demand list, per GPU-hour",1.55,,https://nebius.com/prices,vCPUs=8-40; RAM_GB=32-160; preemptible=from $0.74**; ondemand_raw=from $1.55
+2026-11-26 08:16 PST,Nebius,NVIDIA L40S with AMD CPU,,"on-demand list, per GPU-hour",1.82,,https://nebius.com/prices,vCPUs=16-192; RAM_GB=96-1152; preemptible=from $0.90**; ondemand_raw=from $1.82
+2026-11-26 08:16 PST,CoreWeave,NVIDIA GB300 NVL72,,"on-demand list, instance-hour (US table, first occurrence)",,,https://www.coreweave.com/pricing,spot_instance_hour=N/A
+2026-11-26 08:16 PST,CoreWeave,NVIDIA GB200 NVL72,4,"on-demand list, instance-hour (US table, first occurrence)",10.50,42.00,https://www.coreweave.com/pricing,spot_instance_hour=N/A; listed_per_gpu=10.50
+2026-11-26 08:16 PST,CoreWeave,NVIDIA HGX B300,,"on-demand list, instance-hour (US table, first occurrence)",,,https://www.coreweave.com/pricing,spot_instance_hour=35.84
+2026-11-26 08:16 PST,CoreWeave,NVIDIA HGX B200,8,"on-demand list, instance-hour (US table, first occurrence)",8.60,68.80,https://www.coreweave.com/pricing,spot_instance_hour=34.11; listed_per_gpu=8.60
+2026-11-26 08:16 PST,CoreWeave,NVIDIA RTX PRO 6000 Blackwell Server Edition (High Memory),8,"on-demand list, instance-hour (US table, first occurrence)",2.50,20.00,https://www.coreweave.com/pricing,spot_instance_hour=11.09; listed_per_gpu=2.50
+2026-11-26 08:16 PST,CoreWeave,NVIDIA RTX PRO 6000 Blackwell Server Edition (Standard Memory),,"on-demand list, instance-hour (US table, first occurrence)",,,https://www.coreweave.com/pricing,spot_instance_hour=9.56
+2026-11-26 08:16 PST,CoreWeave,NVIDIA GH200,1,"on-demand list, instance-hour (US table, first occurrence)",6.50,6.50,https://www.coreweave.com/pricing,spot_instance_hour=N/A; listed_per_gpu=6.50
+2026-11-26 08:16 PST,CoreWeave,NVIDIA HGX H100,8,"on-demand list, instance-hour (US table, first occurrence)",6.16,49.24,https://www.coreweave.com/pricing,spot_instance_hour=19.71; listed_per_gpu=6.16
+2026-11-26 08:16 PST,CoreWeave,NVIDIA L40,8,"on-demand list, instance-hour (US table, first occurrence)",1.25,10.00,https://www.coreweave.com/pricing,spot_instance_hour=6.27; listed_per_gpu=1.25
+2026-11-26 08:16 PST,CoreWeave,NVIDIA HGX H200,8,"on-demand list, instance-hour (US table, first occurrence)",6.31,50.44,https://www.coreweave.com/pricing,spot_instance_hour=20.93; listed_per_gpu=6.31
+2026-11-26 08:16 PST,CoreWeave,NVIDIA L40S,8,"on-demand list, instance-hour (US table, first occurrence)",2.25,18.00,https://www.coreweave.com/pricing,spot_instance_hour=7.88; listed_per_gpu=2.25
+2026-11-26 08:16 PST,CoreWeave,NVIDIA A100,8,"on-demand list, instance-hour (US table, first occurrence)",2.70,21.60,https://www.coreweave.com/pricing,spot_instance_hour=9.65; listed_per_gpu=2.70
+2026-11-26 08:16 PST,Azure,Standard_ND96isr_H100_v5 (ND96isrH100v5),8,"pay-as-you-go Consumption, East US, Linux",12.2900,98.32,https://prices.azure.com/api/retail/prices?$filter=armSkuName eq 'Standard_ND96isr_H100_v5' and armRegionName eq 'eastus' and priceType eq 'Consumption',effectiveStartDate=2023-12-01T00:00:00Z; product=Virtual Machines NDsr H100 v5 Series
+2026-11-26 08:16 PST,Azure,Standard_ND96isr_H100_v5 (ND96isrH100v5 Spot),8,"spot Consumption, East US, Linux",2.2712,18.169536,https://prices.azure.com/api/retail/prices?$filter=armSkuName eq 'Standard_ND96isr_H100_v5' and armRegionName eq 'eastus' and priceType eq 'Consumption',effectiveStartDate=2026-01-01T00:00:00Z; product=Virtual Machines NDsr H100 v5 Series
+2026-11-26 08:16 PST,Azure,Standard_ND96isr_H100_v5 (ND96isrH100v5 Low Priority),8,"low-priority Consumption, East US, Linux",2.4580,19.664,https://prices.azure.com/api/retail/prices?$filter=armSkuName eq 'Standard_ND96isr_H100_v5' and armRegionName eq 'eastus' and priceType eq 'Consumption',effectiveStartDate=2023-12-01T00:00:00Z; product=Virtual Machines NDsr H100 v5 Series
+2026-11-26 08:16 PST,AWS,p5.48xlarge (NVIDIA H100),8,"on-demand list, us-east-1 Linux (Vantage)",6.8800,55.04,https://instances.vantage.sh/instances.json,"GPU=8; model=NVIDIA H100; us-east-1 linux spot_min=20.0015 spot_max=37.3777; spot_advisor={'s': 57, 'r': 0}"
+2026-11-26 08:16 PST,AWS,p5.48xlarge (NVIDIA H100),8,"spot average, us-east-1 Linux (Vantage)",3.8893,31.114183,https://instances.vantage.sh/instances.json,"GPU=8; model=NVIDIA H100; us-east-1 linux spot_min=20.0015 spot_max=37.3777; spot_advisor={'s': 57, 'r': 0}"
+2026-11-26 08:16 PST,AWS,p5en.48xlarge (NVIDIA H200),8,"on-demand list, us-east-1 Linux (Vantage)",7.9120,63.296,https://instances.vantage.sh/instances.json,"GPU=8; model=NVIDIA H200; us-east-1 linux spot_min=39.0693 spot_max=39.9113; spot_advisor={'s': 67, 'r': 0}"
+2026-11-26 08:16 PST,AWS,p5en.48xlarge (NVIDIA H200),8,"spot average, us-east-1 Linux (Vantage)",4.9363,39.4903,https://instances.vantage.sh/instances.json,"GPU=8; model=NVIDIA H200; us-east-1 linux spot_min=39.0693 spot_max=39.9113; spot_advisor={'s': 67, 'r': 0}"
+2026-11-26 08:16 PST,AWS,p6-b200.48xlarge (NVIDIA B200),8,"on-demand list, us-east-1 Linux (Vantage)",14.2416,113.9328,https://instances.vantage.sh/instances.json,"GPU=8; model=NVIDIA B200; us-east-1 linux spot_min=64.0733 spot_max=64.0733; spot_advisor={'s': 79, 'r': 2}"
+2026-11-26 08:16 PST,AWS,p6-b200.48xlarge (NVIDIA B200),8,"spot average, us-east-1 Linux (Vantage)",8.0092,64.0733,https://instances.vantage.sh/instances.json,"GPU=8; model=NVIDIA B200; us-east-1 linux spot_min=64.0733 spot_max=64.0733; spot_advisor={'s': 79, 'r': 2}"
+2026-11-26 08:16 PST,AWS,p6-b300.48xlarge (NVIDIA B300),8,"on-demand list, us-east-1 Linux (Vantage)",17.8020,142.416,https://instances.vantage.sh/instances.json,GPU=8; model=NVIDIA B300; us-east-1 linux spot_min=60.4264 spot_max=85.9189; spot_advisor=not found for us-east-1 Linux
+2026-11-26 08:16 PST,AWS,p6-b300.48xlarge (NVIDIA B300),8,"spot average, us-east-1 Linux (Vantage)",9.1466,73.17265,https://instances.vantage.sh/instances.json,GPU=8; model=NVIDIA B300; us-east-1 linux spot_min=60.4264 spot_max=85.9189; spot_advisor=not found for us-east-1 Linux
