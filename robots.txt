@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rb365.github.io/gpu-price-index/sitemap.xml

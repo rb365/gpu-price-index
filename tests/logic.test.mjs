@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  addDays,
+  benchmarkQuotes,
+  billingClass,
+  billingLabel,
+  buildModel,
+  formatPct,
+  gpuFamily,
+  latestFetchRows,
+  parseCsv,
+  pctChange,
+  priceNumber,
+  selectSeries,
+  weekday,
+} from "../logic.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function readArchive() {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "data/manifest.json"), "utf8"));
+  const days = manifest.dates.map((date) => {
+    const text = fs.readFileSync(path.join(root, "data/snapshots", `${date}.csv`), "utf8");
+    return { date, rows: parseCsv(text) };
+  });
+  return { manifest, model: buildModel(days), days };
+}
+
+function row(date, price, extra = {}) {
+  return {
+    fetched_at_pt: `${date} 08:00 PST`,
+    provider: "AWS",
+    sku: "p5.48xlarge (NVIDIA H100)",
+    gpu_count: "8",
+    billing: "spot average, us-east-1 Linux (Vantage)",
+    price_usd_per_gpu_hour: price,
+    price_usd_per_instance_hour: "",
+    source_url: "https://example.com/prices",
+    notes: "",
+    ...extra,
+  };
+}
+
+test("calendar offsets used for 1d, 1w, 1m, and 3m", () => {
+  assert.equal(addDays("2026-12-16", -1), "2026-12-15");
+  assert.equal(addDays("2026-12-16", -7), "2026-12-09");
+  assert.equal(addDays("2026-12-16", -30), "2026-11-16");
+  assert.equal(addDays("2026-12-16", -90), "2026-09-17");
+  assert.equal(addDays("2026-03-01", -1), "2026-02-28");
+  assert.equal(weekday("2026-12-16"), "Wednesday");
+  assert.equal(weekday("2026-12-17"), "Thursday");
+});
+
+test("percent formatting matches the published spot check", () => {
+  assert.equal(formatPct(pctChange(3.4914, 3.5912)), "-2.78%");
+  assert.equal(formatPct(pctChange(3.4914, 3.5238)), "-0.92%");
+  assert.equal(formatPct(pctChange(3.4914, 3.8743)), "-9.88%");
+  assert.equal(formatPct(pctChange(8.07, 6.16)), "+31.01%");
+  assert.equal(formatPct(pctChange(4.5, 4.5)), "0.00%");
+  assert.equal(formatPct(pctChange(1, null)), null);
+  assert.equal(formatPct(pctChange(1, 0)), null);
+  assert.equal(priceNumber({ price_usd_per_gpu_hour: "" }), null);
+  assert.equal(priceNumber({ price_usd_per_gpu_hour: "N/A" }), null);
+});
+
+test("gpu and billing classification does not merge neighboring chips", () => {
+  assert.equal(gpuFamily("NVIDIA GH200"), "GH200");
+  assert.equal(gpuFamily("NVIDIA HGX H200"), "H200");
+  assert.equal(gpuFamily("NVIDIA GB200 NVL72"), "B200");
+  assert.equal(gpuFamily("NVIDIA HGX B300"), "B300");
+  assert.equal(gpuFamily("NVIDIA GB300 NVL72"), "B300");
+  assert.equal(gpuFamily("NVIDIA A100 PCIe"), "A100");
+  assert.equal(gpuFamily("NVIDIA A10"), "A10");
+  assert.equal(gpuFamily("Standard_ND96isr_H100_v5 (ND96isrH100v5 Spot)"), "H100");
+  assert.equal(gpuFamily("p6-b200.48xlarge (NVIDIA B200)"), "B200");
+  assert.equal(gpuFamily("p5en.48xlarge (NVIDIA H200)"), "H200");
+  assert.equal(billingClass("low-priority Consumption, East US, Linux"), "low-priority");
+  assert.equal(billingClass("spot average, us-east-1 Linux (Vantage)"), "spot");
+  assert.equal(billingClass("spot Consumption, East US, Linux"), "spot");
+  assert.equal(billingClass("pay-as-you-go Consumption, East US, Linux"), "on-demand");
+  assert.equal(billingLabel("spot average, us-east-1 Linux (Vantage)"), "Spot average");
+  assert.equal(billingLabel("spot Consumption, East US, Linux"), "Spot");
+});
+
+test("parser keeps quoted commas and blank prices", () => {
+  const text = [
+    "fetched_at_pt,provider,sku,gpu_count,billing,price_usd_per_gpu_hour,price_usd_per_instance_hour,source_url,notes",
+    '2026-12-16 08:21 PST,AWS,"p5, special",8,"spot average, us-east-1",3.4914,,"https://example.com","he said ""hi"", then left"',
+    "",
+  ].join("\n");
+  const rows = parseCsv(text);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].sku, "p5, special");
+  assert.equal(rows[0].notes, 'he said "hi", then left');
+  assert.equal(rows[0].price_usd_per_instance_hour, "");
+  assert.equal(rows[0].price_usd_per_gpu_hour, "3.4914");
+});
+
+test("a later Pacific instant wins when one day has two fetches", () => {
+  const rows = [
+    row("2026-12-17", "1.00", { fetched_at_pt: "2026-12-17 10:00 PDT" }),
+    row("2026-12-17", "2.00", { fetched_at_pt: "2026-12-17 09:30 PST" }),
+  ];
+  const kept = latestFetchRows(rows);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].price_usd_per_gpu_hour, "2.00");
+
+  const model = buildModel([{ date: "2026-12-17", rows }]);
+  const quote = benchmarkQuotes(model)[0].quotes.find((item) => item.billing === "spot");
+  assert.equal(quote.price, 2);
+});
+
+test("a missing calendar day is a gap, not a bridge to the previous price", () => {
+  const model = buildModel([
+    { date: "2026-12-15", rows: [row("2026-12-15", "3.0000")] },
+    { date: "2026-12-17", rows: [row("2026-12-17", "4.0000")] },
+  ]);
+  const id = model.pickFlagships(model.idsForFamily("H100", null, { latestOnly: true }))[0];
+  const points = model.pointsFor(id);
+  assert.deepEqual(points.map((point) => point.date), ["2026-12-15", "2026-12-16", "2026-12-17"]);
+  assert.equal(points[1].value, null);
+  assert.equal(points[1].inArchive, false);
+  assert.equal(model.change(id, 1), null);
+  assert.equal(formatPct(model.change(id, 2)), "+33.33%");
+});
+
+test("archive files, manifest, and the AWS H100 spot spot-check", () => {
+  const { manifest, model } = readArchive();
+  assert.equal(manifest.schema_version, 1);
+  assert.equal(manifest.latest_fetch_pt, "2026-12-16 08:21 PST");
+  assert.equal(manifest.updated_at, "2026-12-16T16:21:00Z");
+  assert.equal(manifest.dates.length, 32);
+  assert.equal(manifest.dates[0], "2026-11-15");
+  assert.equal(manifest.dates.at(-1), "2026-12-16");
+
+  const files = fs.readdirSync(path.join(root, "data/snapshots")).filter((name) => name.endsWith(".csv")).sort();
+  assert.deepEqual(files, manifest.dates.map((date) => `${date}.csv`));
+
+  let total = 0;
+  const priceRe = /^\d+(\.\d+)?$/;
+  const stampRe = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} (PST|PDT)$/;
+  for (const date of manifest.dates) {
+    const text = fs.readFileSync(path.join(root, "data/snapshots", `${date}.csv`), "utf8");
+    assert.equal(text.includes("\r"), false);
+    assert.equal(text.endsWith("\n"), true);
+    const rows = parseCsv(text);
+    total += rows.length;
+    const stamps = new Set(rows.map((item) => item.fetched_at_pt));
+    assert.equal(stamps.size, 1, date);
+    const stamp = [...stamps][0];
+    assert.match(stamp, stampRe);
+    assert.equal(stamp.slice(0, 10), date);
+    for (const item of rows) {
+      const price = item.price_usd_per_gpu_hour.trim();
+      const instance = item.price_usd_per_instance_hour.trim();
+      if (price) assert.match(price, priceRe, `${date} ${item.sku}`);
+      if (instance) assert.match(instance, priceRe, `${date} ${item.sku} instance`);
+      if (item.gpu_count.trim()) assert.match(item.gpu_count.trim(), /^\d+$/);
+    }
+  }
+  assert.equal(total, 1721);
+  assert.equal(model.latestRows().length, 55);
+
+  const dec4 = parseCsv(fs.readFileSync(path.join(root, "data/snapshots/2026-12-04.csv"), "utf8"));
+  assert.equal(dec4.some((item) => item.provider === "AWS"), false);
+
+  const cards = benchmarkQuotes(model);
+  const h100 = cards.find((card) => card.family === "H100");
+  assert.equal(h100.quotes.length, 8);
+  const spot = h100.quotes.find((item) => item.provider === "AWS" && item.billing === "spot");
+  assert.equal(spot.sku, "p5.48xlarge (NVIDIA H100)");
+  assert.equal(spot.gpuCount, "8");
+  assert.equal(spot.price, 3.4914);
+  assert.equal(formatPct(spot.changes["1d"]), "-0.92%");
+  assert.equal(formatPct(spot.changes["1w"]), "-2.78%");
+  assert.equal(formatPct(spot.changes["1m"]), "-9.88%");
+  assert.equal(spot.changes["3m"], null);
+
+  const points = model.pointsFor(spot.id);
+  assert.equal(points.filter((point) => point.value != null).length, 31);
+  assert.equal(points.find((point) => point.date === "2026-12-04").value, null);
+  assert.equal(points.find((point) => point.date === "2026-12-03").value, 3.8905);
+  assert.equal(points.find((point) => point.date === "2026-12-05").value, 3.8821);
+  assert.equal(points.find((point) => point.date === "2026-12-09").value, 3.5912);
+
+  const lambda = h100.quotes.find((item) => item.provider === "Lambda");
+  assert.equal(lambda.sku, "NVIDIA HGX H100");
+  assert.equal(lambda.gpuCount, "8");
+  assert.equal(lambda.price, 4.59);
+
+  const coreweave = h100.quotes.find((item) => item.provider === "CoreWeave");
+  assert.equal(formatPct(coreweave.changes["1d"]), "0.00%");
+  assert.equal(formatPct(coreweave.changes["1w"]), "0.00%");
+  assert.equal(formatPct(coreweave.changes["1m"]), "+31.01%");
+
+  const b200 = cards.find((card) => card.family === "B200");
+  assert.equal(b200.quotes.some((item) => item.sku.includes("NVL72")), false);
+  assert.equal(b200.quotes.find((item) => item.provider === "Lambda").sku, "NVIDIA HGX B200");
+
+  const b300 = cards.find((card) => card.family === "B300");
+  const cwB300 = b300.quotes.find((item) => item.provider === "CoreWeave");
+  assert.equal(cwB300.sku, "NVIDIA HGX B300");
+  assert.equal(cwB300.price, null);
+  assert.equal(b300.quotes.some((item) => item.sku.includes("NVL72")), false);
+  assert.equal(b300.quotes.find((item) => item.provider === "Lambda").price, 9.5);
+
+  const allB200 = selectSeries(model, {
+    view: "gpu",
+    gpu: "B200",
+    scope: "all",
+    billing: { "on-demand": true, spot: true, "low-priority": true },
+  });
+  assert.equal(allB200.some((series) => series.row.sku.includes("NVL72")), true);
+
+  const a6000 = model.latestRows().filter((item) => item.row.sku === "NVIDIA A6000" && item.row.gpu_count === "1");
+  assert.equal(a6000.length, 2);
+  assert.notEqual(a6000[0].id, a6000[1].id);
+});
