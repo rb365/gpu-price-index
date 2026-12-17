@@ -286,6 +286,7 @@ function changeNode(d, tag = "span") {
   const node = el(tag, { class: `chg ${d.direction}` });
   if (d.arrow) node.append(el("span", { class: "chg-arrow", "aria-hidden": "true", text: d.arrow }));
   node.append(el("strong", { text: d.main }));
+  if (d.since) node.append(`, ${d.since}`);
   if (d.vs) node.append(` ${d.vs}`);
   if (d.was) node.append(" ", el("span", { class: "chg-was", text: `(${d.was})` }));
   return node;
@@ -358,9 +359,10 @@ function historyLabel(points, { subject = "Price history", format = formatUsd } 
 }
 
 // thenDate gets a ring; with a direction, the stretch since thenDate is drawn in that direction's colour.
-function sparkline(points, { label, thenDate, direction = null }) {
+function sparkline(points, { label, thenDate, direction = null, tooltip = false }) {
   const size = wide.matches ? SPARK.wide : tiny.matches ? SPARK.tiny : SPARK.narrow;
   const box = el("span", { class: "spark-box", style: `width:${size.width}px;height:${size.height}px` });
+  if (tooltip && label) box.title = label;
   if (!historyReady) {
     box.classList.add("pending");
     return box;
@@ -438,14 +440,24 @@ function avgNode(text) {
   return [label, " ", text ? el("span", { class: "px", text }) : priceNode(null)];
 }
 
+// The heading's change is a direct same-quotes comparison and the line is chained day by day, so the
+// stretch since the compared day is only coloured when both point the same way.
 function groupSparkline(card, group) {
   if (!historyReady) return sparkline([], {});
   const points = groupHistory(model, card);
-  const moved = (group.status === "cheaper" || group.status === "pricier") && group.same === group.count;
+  const then = points.find((point) => point.date === group.thenDate)?.value ?? null;
+  const now = points.at(-1)?.value ?? null;
+  const agrees = then != null && now != null
+    && ((group.status === "cheaper" && now < then) || (group.status === "pricier" && now > then));
+  const history = historyLabel(points, { subject: `${card.family} average`, format: (value) => formatAvg(value) });
+  const index = group.avg == null
+    ? ""
+    : ` Same-quotes index anchored to today’s ${formatAvg(group.avg)} average: each day moves only by the quotes priced on both days.`;
   return sparkline(points, {
-    label: historyLabel(points, { subject: `Average of today’s ${group.count} ${card.family} quotes`, format: (value) => formatAvg(value) }),
+    label: `${history}${index}`,
+    tooltip: true,
     thenDate: group.thenDate,
-    direction: moved ? group.status : null,
+    direction: agrees ? group.status : null,
   });
 }
 
@@ -603,10 +615,17 @@ function detailRow(quote, window, id) {
   add("Listing", `${quote.sku}${quote.gpuCount ? ` · ${quote.gpuCount} GPUs` : ""}`);
   if (quote.region) add("Region", quote.region);
   const changes = el("ul", { class: "changes" });
+  const listed = new Set();
+  const addChange = (comparison, ref) => {
+    const line = changeLine(comparison, ref, "li");
+    if (listed.has(line.textContent)) return;
+    listed.add(line.textContent);
+    changes.append(line);
+  };
   for (const item of WINDOWS) {
-    if (windowStatus(item.id, manifest.dates).enabled) changes.append(changeLine(quote.comparisons[item.id], item, "li"));
+    if (windowStatus(item.id, manifest.dates).enabled) addChange(quote.comparisons[item.id], item);
   }
-  if (window.kind === "date") changes.append(changeLine(quote.comparisons[window.id], window, "li"));
+  if (window.kind === "date") addChange(quote.comparisons[window.id], window);
   add("Changes", changes);
   const instance = numberOrNull(quote.row.price_usd_per_instance_hour);
   if (instance != null) add("Per instance", `${formatUsd(instance)} per hour`);
