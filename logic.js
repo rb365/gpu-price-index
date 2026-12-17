@@ -34,12 +34,6 @@ export function windowById(id) {
   return WINDOWS.find((window) => window.id === id) || null;
 }
 
-export const DASH = {
-  "on-demand": "",
-  spot: "5 4",
-  "low-priority": "1.5 3",
-};
-
 const MONTHS = [
   "January",
   "February",
@@ -101,12 +95,6 @@ export function formatDayCompact(iso, refIso) {
   return sameYear ? `${d} ${MONTHS_SHORT[m - 1]}` : `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
 }
 
-export function formatFetch(stamp) {
-  const m = String(stamp || "").trim().match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) (PST|PDT)$/);
-  if (!m) return String(stamp || "");
-  return `${formatDay(`${m[1]}-${m[2]}-${m[3]}`)}, ${m[4]}:${m[5]} ${m[6]}`;
-}
-
 export function formatUtc(iso) {
   const m = String(iso || "").match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
   if (!m) return String(iso || "");
@@ -123,11 +111,6 @@ export function numberOrNull(raw) {
 
 export function priceNumber(row) {
   return numberOrNull(row?.price_usd_per_gpu_hour);
-}
-
-export function formatPrice(value) {
-  if (value == null || !Number.isFinite(value)) return null;
-  return value.toFixed(4);
 }
 
 // Exact decimal text of a parsed price, at least two decimals: 12.29 -> "$12.29", 3.4914 -> "$3.4914".
@@ -295,24 +278,6 @@ export function compareFlagship(a, b) {
   const bp = priceNumber(b) == null ? 1 : 0;
   if (ap !== bp) return ap - bp;
   return String(a.sku).localeCompare(String(b.sku)) || String(a.notes || "").localeCompare(String(b.notes || ""));
-}
-
-export function shortConfig(row) {
-  const sku = String(row.sku || "");
-  const gpu = String(row.gpu_count || "").trim();
-  const inst = sku.match(/^([A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)\s*\(/);
-  let name;
-  if (inst) name = inst[1];
-  else {
-    name = sku.replace(/^NVIDIA\s+/i, "").replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
-    if (name.length > 34) name = `${name.slice(0, 32)}…`;
-  }
-  return gpu ? `${name} ×${gpu}` : name;
-}
-
-export function seriesLabel(row, disambiguate) {
-  const base = `${row.provider} · ${billingLabel(row.billing)}`;
-  return disambiguate ? `${base} · ${shortConfig(row)}` : base;
 }
 
 // PST is UTC−8, PDT is UTC−7. Returns a comparable UTC millisecond instant.
@@ -609,111 +574,4 @@ export function benchmarkQuotes(model) {
     });
     return { family, quotes };
   });
-}
-
-// Flagship quotes whose price moved over the window, largest move first.
-export function biggestMovers(cards, windowId) {
-  const moved = [];
-  for (const card of cards) {
-    for (const quote of card.quotes) {
-      const c = quote.comparisons[windowId];
-      if (c && (c.status === "cheaper" || c.status === "pricier")) moved.push(quote);
-    }
-  }
-  return moved.sort((a, b) => {
-    const diff = Math.abs(b.comparisons[windowId].pct) - Math.abs(a.comparisons[windowId].pct);
-    if (diff) return diff;
-    return familyRank(a.family) - familyRank(b.family)
-      || providerRank(a.provider) - providerRank(b.provider)
-      || billingRank(a.billing) - billingRank(b.billing);
-  });
-}
-
-function lowest(quotes) {
-  if (!quotes.length) return null;
-  const min = Math.min(...quotes.map((quote) => quote.price));
-  return { price: min, quotes: quotes.filter((quote) => quote.price === min) };
-}
-
-// Level and direction for one benchmark GPU, from listed quotes only. Nothing is averaged.
-export function summarizeFamily(card, windowId) {
-  const priced = card.quotes.filter((quote) => quote.price != null);
-  const onDemand = priced.filter((quote) => quote.billing === "on-demand");
-  const spot = priced.filter((quote) => quote.billing === "spot");
-  const counts = { cheaper: 0, pricier: 0, same: 0, na: 0 };
-  for (const quote of card.quotes) {
-    const status = quote.comparisons[windowId]?.status;
-    if (status === "cheaper" || status === "pricier" || status === "same") counts[status] += 1;
-    else counts.na += 1;
-  }
-  return {
-    family: card.family,
-    onDemand: {
-      low: lowest(onDemand),
-      max: onDemand.length ? Math.max(...onDemand.map((quote) => quote.price)) : null,
-      count: onDemand.length,
-      providers: new Set(onDemand.map((quote) => quote.provider)).size,
-    },
-    spot: { low: lowest(spot), count: spot.length },
-    unlisted: card.quotes.length - priced.length,
-    counts,
-  };
-}
-
-const VARIANT_DASH = ["", "2 3", "7 3 1.5 3", "1 2"];
-
-export function selectSeries(model, options) {
-  const billingOn = options.billing || { "on-demand": true, spot: true, "low-priority": true };
-  const latestOnly = options.scope !== "all";
-  let ids = [];
-  if (options.view === "provider") {
-    for (const family of BENCHMARKS) {
-      let list = model.idsForFamily(family, options.provider, { latestOnly });
-      if (latestOnly) list = model.pickFlagships(list);
-      ids.push(...list);
-    }
-  } else {
-    let list = model.idsForFamily(options.gpu, null, { latestOnly });
-    if (latestOnly) list = model.pickFlagships(list);
-    ids = list;
-  }
-  ids = model.ordered(ids.filter((id) => billingOn[billingClass(model.rep.get(id).billing)]));
-
-  const preliminary = [];
-  for (const id of ids) {
-    const row = model.rep.get(id);
-    const points = model.pointsFor(id);
-    if (!points.some((point) => point.value != null)) continue;
-    const latestRow = model.rowOn(model.latestDate, id);
-    preliminary.push({
-      id,
-      row,
-      provider: row.provider,
-      family: gpuFamily(row.sku),
-      billing: billingClass(row.billing),
-      billingLabel: billingLabel(row.billing),
-      points,
-      latest: latestRow ? priceNumber(latestRow) : null,
-    });
-  }
-
-  const counts = new Map();
-  for (const series of preliminary) {
-    const key = `${series.provider}|${series.billing}|${series.family}`;
-    series.groupKey = key;
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  const seen = new Map();
-  for (const series of preliminary) {
-    const n = seen.get(series.groupKey) || 0;
-    series.variant = n;
-    seen.set(series.groupKey, n + 1);
-    const disambiguate = counts.get(series.groupKey) > 1;
-    // In the provider view every line shares the provider, so the GPU names the line instead.
-    series.label = options.view === "provider"
-      ? `${series.family} · ${series.billingLabel}${disambiguate ? ` · ${shortConfig(series.row)}` : ""}`
-      : seriesLabel(series.row, disambiguate);
-    series.dash = n === 0 ? DASH[series.billing] || "" : VARIANT_DASH[n] || "2 2";
-  }
-  return preliminary;
 }
