@@ -12,7 +12,7 @@
     })();
   </script>
   <title>GPU Price Index — daily H100, H200, B200, and B300 cloud rental prices</title>
-  <meta name="description" content="Daily on-demand and spot list prices for cloud GPUs, in US dollars per GPU-hour. H100, H200, B200, and B300 across AWS, Azure, CoreWeave, Lambda, and Nebius, with every change stated against a dated earlier price.">
+  <meta name="description" content="One table of daily cloud GPU rental prices in US dollars per GPU-hour: H100, H200, B200, and B300 on AWS, Azure, CoreWeave, Lambda, and Nebius, each with its price history and its change since an earlier day.">
   <link rel="canonical" href="https://rb365.github.io/gpu-price-index/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="GPU Price Index">
@@ -29,22 +29,8 @@
   <meta name="twitter:image" content="https://rb365.github.io/gpu-price-index/og.png">
   <meta name="twitter:image:alt" content="GPU Price Index: daily cloud rental prices for H100, H200, B200, and B300 in US dollars per GPU-hour, from AWS, Azure, CoreWeave, Lambda, and Nebius.">
   <meta name="color-scheme" content="light dark">
-  <meta id="theme-color" name="theme-color" content="#f3f0e8">
-  <script>
-    (function () {
-      try {
-        var theme = localStorage.getItem("gpu-index-theme");
-        if (theme !== "light" && theme !== "dark") {
-          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        }
-        document.documentElement.setAttribute("data-theme", theme);
-        var meta = document.getElementById("theme-color");
-        if (meta) meta.setAttribute("content", theme === "dark" ? "#101210" : "#f3f0e8");
-      } catch (error) {
-        document.documentElement.setAttribute("data-theme", "light");
-      }
-    })();
-  </script>
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121412" media="(prefers-color-scheme: dark)">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -63,181 +49,49 @@
   </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="preload" href="assets/fonts/newsreader-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <a class="skip" href="#overview">Skip to prices</a>
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="GPU Price Index, top of page">
-      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="#1b1914"/>
-        <path d="M7 22.5 L12.2 16.2 L16.2 18.4 L21 11.2 L25.5 13.4" fill="none" stroke="#e2b56a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <span class="brand-name">GPU Price Index</span>
-    </a>
-    <nav class="nav" aria-label="Page">
-      <a href="#benchmarks">Prices</a>
-      <a href="#history">Chart</a>
-      <a href="#snapshot">Table</a>
-      <a href="#notes">Method</a>
-    </nav>
-    <button type="button" class="icon-btn" id="theme-toggle" aria-label="Use dark theme">
-      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-        <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M15.5 3.5a7.5 7.5 0 1 0 5 12.5A8 8 0 0 1 15.5 3.5z"/>
-      </svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/>
-        <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M12 3.2v2.1M12 18.7v2.1M3.2 12h2.1M18.7 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4 17.1 6.9M6.9 17.1 5.4 18.6"/>
-      </svg>
-      <span class="sr-only" id="theme-label">Use dark theme</span>
-    </button>
-  </header>
-
-  <main id="top">
-    <section class="masthead" id="overview" aria-labelledby="page-title">
-      <div class="masthead-text">
-        <p class="kicker">Cloud GPU rental prices · updated daily</p>
-        <h1 id="page-title">GPU Price Index</h1>
-        <p class="dek">What H100, H200, B200, and B300 cost per GPU-hour on AWS, Azure, CoreWeave, Lambda, and Nebius, from public list prices.</p>
-      </div>
-      <div class="masthead-meta">
-        <p class="dateline"><span class="dateline-label">Prices as of</span> <span id="dateline">loading…</span></p>
-        <p class="dateline-meta" id="dateline-meta"></p>
-        <p class="stale" id="stale" hidden></p>
-      </div>
-    </section>
+  <main class="page">
+    <header class="head">
+      <h1>GPU Price Index</h1>
+      <p class="dateline">Prices as of <time id="dateline">…</time><span class="stale" id="stale" hidden></span></p>
+      <p class="note">Public list prices and published spot averages in US$ per GPU-hour, fetched once a day. <a href="#method">How it works</a> · <a id="csv-link" href="data/manifest.json">Today’s CSV</a></p>
+    </header>
 
     <noscript>
       <p class="banner">This page reads the daily archive with JavaScript. The files are in <a href="data/manifest.json">data/manifest.json</a> and <a href="data/snapshots/">data/snapshots/</a>.</p>
     </noscript>
 
-    <section class="glance" aria-labelledby="glance-title">
-      <h2 class="glance-title" id="glance-title">Today at a glance</h2>
-      <div class="glance-grid">
-        <div id="tiles" class="tiles" aria-busy="true">
-          <p class="loading">Loading the price archive…</p>
-        </div>
-        <section id="movers" class="movers" aria-labelledby="movers-title">
-          <h3 class="movers-title" id="movers-title">Biggest price moves</h3>
-          <p class="loading">Loading…</p>
-        </section>
+    <div class="bar" id="bar">
+      <div class="switch" role="group" aria-labelledby="switch-label">
+        <span class="switch-label" id="switch-label"><span class="roomy">Change </span>vs</span>
+        <button type="button" data-window="1d" aria-pressed="false">1 day ago</button>
+        <button type="button" data-window="1w" aria-pressed="true">1 week ago</button>
+        <button type="button" data-window="1m" aria-pressed="false">1 month ago</button>
       </div>
-    </section>
+    </div>
 
-    <section id="benchmarks" class="section">
-      <div class="section-h">
-        <p class="kicker">01 — Benchmarks</p>
-        <h2>Prices by provider</h2>
-        <p class="section-dek">The latest price per GPU-hour for each provider and billing type, next to what it was on an earlier day. An 8-GPU HGX system is used where a provider lists several sizes; the rest are in the table.</p>
-      </div>
-      <div id="cards" class="cards" aria-busy="true">
-        <p class="loading">Loading the price archive…</p>
-      </div>
-    </section>
+    <div id="prices" class="prices-wrap" aria-busy="true">
+      <p class="loading">Loading prices…</p>
+    </div>
 
-    <section id="history" class="section">
-      <div class="section-h">
-        <p class="kicker">02 — History</p>
-        <h2>Price over time</h2>
-        <p class="section-dek">Each line is one SKU’s daily list price. A break means that day’s price was blank or missing from the snapshot. Nothing is interpolated.</p>
-      </div>
-      <div class="panel chart-panel">
-        <div id="chart-controls" class="controls" role="group" aria-label="Chart controls"></div>
-        <p class="chart-caption" id="chart-caption"></p>
-        <p class="sr-only" id="chart-help">When the chart is focused, the left and right arrow keys move to another day, Home and End jump to the first and latest day, and Escape returns to the latest day. The legend under the chart lists each line’s price on the selected day.</p>
-        <div id="chart" class="chart-frame">
-          <p class="loading">The chart loads with the archive.</p>
-        </div>
-        <div id="chart-live" class="sr-only" aria-live="polite"></div>
-        <div class="readout" id="readout" hidden>
-          <p class="readout-h">
-            <span class="readout-date" id="readout-date"></span>
-            <button type="button" class="text-btn" id="readout-reset" hidden>Back to latest</button>
-          </p>
-          <p class="readout-hint" id="readout-hint"></p>
-        </div>
-        <div id="legend" class="legend"></div>
-        <p class="key" id="chart-key"></p>
-        <p class="footnote" id="chart-footnote"></p>
-        <details class="chart-data" id="chart-data">
-          <summary>Every value in this chart</summary>
-          <div id="chart-table"></div>
-        </details>
-      </div>
-    </section>
-
-    <section id="snapshot" class="section">
-      <div class="section-h">
-        <p class="kicker">03 — Snapshot</p>
-        <h2>Every listed price</h2>
-        <p class="section-dek" id="table-dek">Every row from the latest fetch, including smaller configurations and SKUs with no listed price.</p>
-      </div>
-      <div class="panel table-panel">
-        <div id="table-controls" class="table-controls"></div>
-        <p id="table-count" class="table-count" aria-live="polite"></p>
-        <div id="table-wrap"></div>
-        <div id="table-more"></div>
-      </div>
-    </section>
-
-    <section id="notes" class="section notes">
-      <div class="section-h">
-        <p class="kicker">04 — Method</p>
-        <h2>How the index is built</h2>
-      </div>
-      <div class="notes-grid">
-        <div>
-          <h3>Unit and clock</h3>
-          <p>Every price on this page is the snapshot’s <code>price_usd_per_gpu_hour</code>, in US dollars per GPU-hour. The table also shows <code>price_usd_per_instance_hour</code> when the snapshot recorded one. The page does not recompute, average, or fill a price. Prices are shown with the decimals the source published; trailing zeros after the cents are dropped, so <code>12.2900</code> reads $12.29.</p>
-          <p>Fetch times are the collector’s Pacific timestamp, stamped PST (UTC−8) or PDT (UTC−7). They are not shifted to another zone.</p>
-
-          <h3>Sources</h3>
-          <p>Source links open the provider’s site.</p>
-          <dl>
-            <dt><a href="https://lambda.com/instances" rel="noopener noreferrer">Lambda</a></dt>
-            <dd>On-demand list. The flagship H100 and B200 rows are the 8-GPU HGX systems. Smaller SXM and PCIe sizes stay in the snapshot table.</dd>
-            <dt><a href="https://nebius.com/prices" rel="noopener noreferrer">Nebius</a></dt>
-            <dd>On-demand list. “Contact us” SKUs, including GB200 NVL72 and GB300 NVL72, are stored with a blank price.</dd>
-            <dt><a href="https://www.coreweave.com/pricing" rel="noopener noreferrer">CoreWeave</a></dt>
-            <dd>US on-demand list. B300 on-demand is contact sales, so the per-GPU price is blank. Some notes mention a spot instance-hour. That figure is not a per-GPU list price and is not plotted.</dd>
-            <dt><a href="https://prices.azure.com/api/retail/prices?$filter=armSkuName%20eq%20%27Standard_ND96isr_H100_v5%27%20and%20armRegionName%20eq%20%27eastus%27%20and%20priceType%20eq%20%27Consumption%27" rel="noopener noreferrer">Azure Retail Prices</a></dt>
-            <dd>East US, Linux, Consumption, for <code>Standard_ND96isr_H100_v5</code> only: pay-as-you-go, spot, and low priority. This is one SKU, not the whole Azure catalog.</dd>
-            <dt><a href="https://instances.vantage.sh/instances.json" rel="noopener noreferrer">AWS via Vantage</a></dt>
-            <dd>us-east-1 Linux prices for p5 (H100), p5en (H200), p6-b200, and p6-b300. On-demand is the list price. Spot is Vantage’s spot average, not the spot minimum or maximum. Those stay in the notes.</dd>
-          </dl>
-
-          <h3>Region</h3>
-          <p>A region is shown only when the billing text states one: us-east-1 for AWS, East US for Azure, and US for the CoreWeave table. Lambda and Nebius rows do not record a region, so it is left blank rather than guessed.</p>
-        </div>
-        <div>
-          <h3>How a change is read</h3>
-          <p>Every change compares today’s price with the same SKU’s price on one earlier day: 1 day, 1 week (7 days), 1 month (30 days), or 3 months (90 days) before the latest snapshot. It is written out in full, for example “▼ 9.9% cheaper than 1 month ago, was $3.8743 on 16 Nov”: the arrow and the word give the direction, the percent is (today − earlier) ÷ earlier, and the earlier price and its date follow.</p>
-          <p>▼ and green mean today’s price is lower than it was on that day. ▲ and red mean it is higher. “No change” means the listed price was the same on both days; it never means a missing day was carried forward.</p>
-          <p>If either day has no file, no matching row, or a blank price, the page says so instead of showing a number. The page never uses the nearest available day. The archive starts on 15 November 2026, so a 3-month comparison first becomes possible on 13 February 2027.</p>
-
-          <h3>Flagship series</h3>
-          <p>The summary, the provider cards, and the default chart use one series per provider and billing type. The choice prefers an 8-GPU HGX system over a smaller size, a PCIe card, or an NVL72 rack. Lambda H100 is the 8× HGX, not the 1-GPU SXM. “All configurations” adds the other SKUs to the chart. A series with no numeric price at all is left off the chart and kept on the card as “not listed.”</p>
-
-          <h3>Gaps</h3>
-          <p>AWS has no rows on 4 December 2026, so those lines break that day. Blank prices, including CoreWeave B300 and the NVL72 contact-us rows, are breaks as well. Days with no snapshot file would break every series. The axis still includes the day.</p>
-          <p>If a daily file ever contains two fetch times, only the later Pacific instant is used.</p>
-
-          <h3>Not investment advice</h3>
-          <p>These are public list prices and published spot averages. They are not an offer, a forecast, or a recommendation to rent or buy anything. Regions, interconnects, interrupts, commits, taxes, and software are not the same across providers, and a lower number is not automatically the cheaper bill. This is a record of what the lists said.</p>
-        </div>
-      </div>
+    <section class="method" id="method" aria-labelledby="method-title">
+      <h2 id="method-title">How it works</h2>
+      <ul>
+        <li>Each row is one provider’s flagship listing for that GPU and pricing type: an 8-GPU HGX system where several sizes are listed. Tap a row for its SKU, region, source, and a larger chart. Every other listing is in <a id="csv-link-2" href="data/manifest.json">the day’s CSV</a>.</li>
+        <li>Prices are the snapshot’s <code>price_usd_per_gpu_hour</code> with every decimal the source published. Nothing is rounded, averaged, or filled in. A dash means the source listed no price.</li>
+        <li>A change compares today’s price with the same listing exactly 1, 7, or 30 days earlier. ▼ green means cheaper now, ▲ red means pricier now. If that day has no file, no row, or a blank price, the row says so instead of using the nearest day.</li>
+        <li>Each sparkline is that row’s daily price since <span id="first-day">the archive began</span>, on its own scale (at least 10% of the price tall, so small moves look small). A break is a day with no price. The ring marks the day being compared with.</li>
+        <li>Sources: AWS us-east-1 via Vantage (spot is Vantage’s spot average), Azure Retail Prices for <code>Standard_ND96isr_H100_v5</code> in East US, and the CoreWeave, Lambda, and Nebius public price pages. Times are Pacific, as stamped by the collector.</li>
+        <li>These are list prices, not quotes and not investment advice. Regions, interconnects, and terms differ between providers.</li>
+      </ul>
+      <p class="foot"><a href="https://github.com/rb365/gpu-price-index">Source and README</a> · <a href="DATA.md">Data format</a> · <span id="footer-meta"></span></p>
     </section>
   </main>
-
-  <footer class="footer">
-    <p>GPU Price Index · Updated daily · <a href="https://github.com/rb365/gpu-price-index">Source</a> · <a href="DATA.md">Data contract</a> · <a id="latest-csv" href="data/manifest.json">Latest snapshot</a></p>
-    <p id="footer-meta"></p>
-    <p>List prices, not quotes and not investment advice.</p>
-  </footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>
