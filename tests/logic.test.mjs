@@ -22,9 +22,12 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-function readArchive() {
+// The daily job keeps adding days, so pinned values come from the archive as it stood on this date.
+const FROZEN_THROUGH = "2026-12-16";
+
+function readArchive({ through = null } = {}) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "data/manifest.json"), "utf8"));
-  const days = manifest.dates.map((date) => {
+  const days = manifest.dates.filter((date) => !through || date <= through).map((date) => {
     const text = fs.readFileSync(path.join(root, "data/snapshots", `${date}.csv`), "utf8");
     return { date, rows: parseCsv(text) };
   });
@@ -129,41 +132,53 @@ test("a missing calendar day is a gap, not a bridge to the previous price", () =
   assert.equal(formatPct(model.change(id, 2)), "+33.33%");
 });
 
-test("archive files, manifest, and the AWS H100 spot spot-check", () => {
-  const { manifest, model } = readArchive();
+test("archive files and manifest follow DATA.md", () => {
+  const raw = fs.readFileSync(path.join(root, "data/manifest.json"), "utf8");
+  const manifest = JSON.parse(raw);
+  assert.equal(raw.endsWith("\n"), true);
+  assert.deepEqual(Object.keys(manifest), ["schema_version", "updated_at", "latest_fetch_pt", "dates"]);
   assert.equal(manifest.schema_version, 1);
-  assert.equal(manifest.latest_fetch_pt, "2026-12-16 08:21 PST");
-  assert.equal(manifest.updated_at, "2026-12-16T16:21:00Z");
-  assert.equal(manifest.dates.length, 32);
+  assert.match(manifest.updated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   assert.equal(manifest.dates[0], "2026-11-15");
-  assert.equal(manifest.dates.at(-1), "2026-12-16");
+  assert.ok(manifest.dates.includes(FROZEN_THROUGH));
+  assert.deepEqual(manifest.dates, [...new Set(manifest.dates)].sort());
 
   const files = fs.readdirSync(path.join(root, "data/snapshots")).filter((name) => name.endsWith(".csv")).sort();
   assert.deepEqual(files, manifest.dates.map((date) => `${date}.csv`));
 
-  let total = 0;
+  const header = "fetched_at_pt,provider,sku,gpu_count,billing,price_usd_per_gpu_hour,price_usd_per_instance_hour,source_url,notes";
   const priceRe = /^\d+(\.\d+)?$/;
   const stampRe = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} (PST|PDT)$/;
+  let newestStamp = null;
   for (const date of manifest.dates) {
     const text = fs.readFileSync(path.join(root, "data/snapshots", `${date}.csv`), "utf8");
     assert.equal(text.includes("\r"), false);
     assert.equal(text.endsWith("\n"), true);
+    assert.equal(text.split("\n")[0], header, date);
     const rows = parseCsv(text);
-    total += rows.length;
     const stamps = new Set(rows.map((item) => item.fetched_at_pt));
     assert.equal(stamps.size, 1, date);
     const stamp = [...stamps][0];
     assert.match(stamp, stampRe);
     assert.equal(stamp.slice(0, 10), date);
+    newestStamp = stamp;
     for (const item of rows) {
       const price = item.price_usd_per_gpu_hour.trim();
       const instance = item.price_usd_per_instance_hour.trim();
       if (price) assert.match(price, priceRe, `${date} ${item.sku}`);
       if (instance) assert.match(instance, priceRe, `${date} ${item.sku} instance`);
       if (item.gpu_count.trim()) assert.match(item.gpu_count.trim(), /^\d+$/);
+      assert.match(item.source_url, /^https:\/\//, `${date} ${item.sku} source`);
     }
   }
-  assert.equal(total, 1721);
+  assert.equal(manifest.latest_fetch_pt, newestStamp);
+});
+
+test("archive spot-checks as of 16 December 2026", () => {
+  const { days, model } = readArchive({ through: FROZEN_THROUGH });
+  assert.equal(days.length, 32);
+  assert.equal(model.latestDate, FROZEN_THROUGH);
+  assert.equal(days.reduce((sum, day) => sum + day.rows.length, 0), 1721);
   assert.equal(model.latestRows().length, 55);
 
   const dec4 = parseCsv(fs.readFileSync(path.join(root, "data/snapshots/2026-12-04.csv"), "utf8"));
