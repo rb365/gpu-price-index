@@ -34,12 +34,6 @@ export function windowById(id) {
   return WINDOWS.find((window) => window.id === id) || null;
 }
 
-export const DASH = {
-  "on-demand": "",
-  spot: "5 4",
-  "low-priority": "1.5 3",
-};
-
 const MONTHS = [
   "January",
   "February",
@@ -101,12 +95,6 @@ export function formatDayCompact(iso, refIso) {
   return sameYear ? `${d} ${MONTHS_SHORT[m - 1]}` : `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
 }
 
-export function formatFetch(stamp) {
-  const m = String(stamp || "").trim().match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) (PST|PDT)$/);
-  if (!m) return String(stamp || "");
-  return `${formatDay(`${m[1]}-${m[2]}-${m[3]}`)}, ${m[4]}:${m[5]} ${m[6]}`;
-}
-
 export function formatUtc(iso) {
   const m = String(iso || "").match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
   if (!m) return String(iso || "");
@@ -123,11 +111,6 @@ export function numberOrNull(raw) {
 
 export function priceNumber(row) {
   return numberOrNull(row?.price_usd_per_gpu_hour);
-}
-
-export function formatPrice(value) {
-  if (value == null || !Number.isFinite(value)) return null;
-  return value.toFixed(4);
 }
 
 // Exact decimal text of a parsed price, at least two decimals: 12.29 -> "$12.29", 3.4914 -> "$3.4914".
@@ -295,24 +278,6 @@ export function compareFlagship(a, b) {
   const bp = priceNumber(b) == null ? 1 : 0;
   if (ap !== bp) return ap - bp;
   return String(a.sku).localeCompare(String(b.sku)) || String(a.notes || "").localeCompare(String(b.notes || ""));
-}
-
-export function shortConfig(row) {
-  const sku = String(row.sku || "");
-  const gpu = String(row.gpu_count || "").trim();
-  const inst = sku.match(/^([A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)\s*\(/);
-  let name;
-  if (inst) name = inst[1];
-  else {
-    name = sku.replace(/^NVIDIA\s+/i, "").replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
-    if (name.length > 34) name = `${name.slice(0, 32)}…`;
-  }
-  return gpu ? `${name} ×${gpu}` : name;
-}
-
-export function seriesLabel(row, disambiguate) {
-  const base = `${row.provider} · ${billingLabel(row.billing)}`;
-  return disambiguate ? `${base} · ${shortConfig(row)}` : base;
 }
 
 // PST is UTC−8, PDT is UTC−7. Returns a comparable UTC millisecond instant.
@@ -611,109 +576,103 @@ export function benchmarkQuotes(model) {
   });
 }
 
-// Flagship quotes whose price moved over the window, largest move first.
-export function biggestMovers(cards, windowId) {
-  const moved = [];
-  for (const card of cards) {
-    for (const quote of card.quotes) {
-      const c = quote.comparisons[windowId];
-      if (c && (c.status === "cheaper" || c.status === "pricier")) moved.push(quote);
-    }
-  }
-  return moved.sort((a, b) => {
-    const diff = Math.abs(b.comparisons[windowId].pct) - Math.abs(a.comparisons[windowId].pct);
-    if (diff) return diff;
-    return familyRank(a.family) - familyRank(b.family)
-      || providerRank(a.provider) - providerRank(b.provider)
-      || billingRank(a.billing) - billingRank(b.billing);
-  });
+function mean(values) {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-function lowest(quotes) {
-  if (!quotes.length) return null;
-  const min = Math.min(...quotes.map((quote) => quote.price));
-  return { price: min, quotes: quotes.filter((quote) => quote.price === min) };
+// Averages are derived figures, so they are rounded for display: two decimals, or four when two
+// would make two different averages look the same.
+export function formatAvg(value, other = null) {
+  if (value == null || !Number.isFinite(value)) return null;
+  const two = value.toFixed(2);
+  const tooClose = other != null && other !== value && other.toFixed(2) === two;
+  return `$${tooClose ? value.toFixed(4) : two}`;
 }
 
-// Level and direction for one benchmark GPU, from listed quotes only. Nothing is averaged.
-export function summarizeFamily(card, windowId) {
+// One GPU's benchmark quotes as a group. The level averages every quote priced today. The change
+// averages only quotes priced on both days, so a quote appearing or going missing never reads as a move.
+// status: cheaper | pricier | same | no-now | no-file | no-common | no-pct
+export function groupAverage(card, windowId) {
   const priced = card.quotes.filter((quote) => quote.price != null);
-  const onDemand = priced.filter((quote) => quote.billing === "on-demand");
-  const spot = priced.filter((quote) => quote.billing === "spot");
-  const counts = { cheaper: 0, pricier: 0, same: 0, na: 0 };
-  for (const quote of card.quotes) {
-    const status = quote.comparisons[windowId]?.status;
-    if (status === "cheaper" || status === "pricier" || status === "same") counts[status] += 1;
-    else counts.na += 1;
-  }
-  return {
+  const comparisons = card.quotes.map((quote) => quote.comparisons[windowId]);
+  const both = comparisons.filter((c) => c.now != null && c.then != null);
+  const out = {
     family: card.family,
-    onDemand: {
-      low: lowest(onDemand),
-      max: onDemand.length ? Math.max(...onDemand.map((quote) => quote.price)) : null,
-      count: onDemand.length,
-      providers: new Set(onDemand.map((quote) => quote.provider)).size,
-    },
-    spot: { low: lowest(spot), count: spot.length },
-    unlisted: card.quotes.length - priced.length,
-    counts,
+    count: priced.length,
+    avg: priced.length ? mean(priced.map((quote) => quote.price)) : null,
+    thenDate: comparisons[0]?.thenDate ?? null,
+    same: both.length,
+    nowSame: both.length ? mean(both.map((c) => c.now)) : null,
+    thenSame: both.length ? mean(both.map((c) => c.then)) : null,
   };
+  out.pct = pctChange(out.nowSame, out.thenSame);
+  if (!priced.length) out.status = "no-now";
+  else if (comparisons.some((c) => c.status === "no-file")) out.status = "no-file";
+  else if (!both.length) out.status = "no-common";
+  else if (out.pct == null) out.status = "no-pct";
+  else out.status = out.nowSame < out.thenSame ? "cheaper" : out.nowSame > out.thenSame ? "pricier" : "same";
+  return out;
 }
 
-const VARIANT_DASH = ["", "2 3", "7 3 1.5 3", "1 2"];
-
-export function selectSeries(model, options) {
-  const billingOn = options.billing || { "on-demand": true, spot: true, "low-priority": true };
-  const latestOnly = options.scope !== "all";
-  let ids = [];
-  if (options.view === "provider") {
-    for (const family of BENCHMARKS) {
-      let list = model.idsForFamily(family, options.provider, { latestOnly });
-      if (latestOnly) list = model.pickFlagships(list);
-      ids.push(...list);
-    }
+export function describeGroupChange(group, window, { firstDate = null, refDate = null } = {}) {
+  const g = group;
+  const when = g.thenDate ? formatDayCompact(g.thenDate, refDate) : "";
+  const whenLong = g.thenDate ? formatDay(g.thenDate) : "";
+  const subset = g.same < g.count;
+  const quotes = (n) => `${n} ${n === 1 ? "quote" : "quotes"}`;
+  const was = formatAvg(g.thenSame, g.nowSame);
+  const now = formatAvg(g.nowSame, g.thenSame);
+  const out = { status: g.status, direction: "na", arrow: "", main: "", vs: "", was: "", sentence: "" };
+  // The headline average matches the precision of "was" when both describe the same quotes.
+  out.level = subset || g.thenSame == null ? formatAvg(g.avg) : formatAvg(g.avg, g.thenSame);
+  const cannot = `Can’t compare the average with ${window.ago}`;
+  if (g.status === "cheaper" || g.status === "pricier") {
+    const cheaper = g.status === "cheaper";
+    out.direction = g.status;
+    out.arrow = cheaper ? "▼" : "▲";
+    out.main = `${formatPctMagnitude(g.pct)} ${cheaper ? "cheaper" : "pricier"}`;
+    out.vs = `than ${window.ago}`;
+    out.was = subset ? `same ${quotes(g.same)}: was ${was}, now ${now}` : `was ${was}`;
+    out.sentence = subset
+      ? `Average ${out.main} ${out.vs}: the ${quotes(g.same)} priced on both days average ${now} now and averaged ${was} on ${whenLong}.`
+      : `Average ${out.main} ${out.vs}: ${now} now, was ${was} on ${whenLong}.`;
+  } else if (g.status === "same") {
+    out.direction = "same";
+    out.arrow = "=";
+    out.main = "No change";
+    out.vs = `vs ${window.ago}`;
+    out.was = subset ? `same ${quotes(g.same)}: also ${was}` : `was also ${was}`;
+    out.sentence = `No change in the average ${out.vs}: ${subset ? `the ${quotes(g.same)} priced on both days averaged ${was}` : `${was}`} on both days.`;
+  } else if (g.status === "no-now") {
+    out.main = "No prices today";
+    out.sentence = "No quote for this GPU has a price today.";
+  } else if (g.status === "no-file") {
+    const beforeStart = firstDate && g.thenDate && g.thenDate < firstDate;
+    out.main = `No snapshot ${window.ago}`;
+    out.was = beforeStart ? `archive starts ${formatDayCompact(firstDate, refDate)}` : `no file for ${when}`;
+    out.sentence = beforeStart
+      ? `${cannot}: ${whenLong} is before the archive starts on ${formatDay(firstDate)}.`
+      : `${cannot}: there is no snapshot for ${whenLong}.`;
+  } else if (g.status === "no-common") {
+    out.main = `No quote priced both days`;
+    out.was = `today and ${when}`;
+    out.sentence = `${cannot}: no quote has a price both today and on ${whenLong}.`;
   } else {
-    let list = model.idsForFamily(options.gpu, null, { latestOnly });
-    if (latestOnly) list = model.pickFlagships(list);
-    ids = list;
+    out.main = `No percent change vs ${window.ago}`;
+    out.was = `avg was ${was}`;
+    out.sentence = `${cannot}: the average was ${was} on ${whenLong}, so a percent change is undefined.`;
   }
-  ids = model.ordered(ids.filter((id) => billingOn[billingClass(model.rep.get(id).billing)]));
+  return out;
+}
 
-  const preliminary = [];
-  for (const id of ids) {
-    const row = model.rep.get(id);
-    const points = model.pointsFor(id);
-    if (!points.some((point) => point.value != null)) continue;
-    const latestRow = model.rowOn(model.latestDate, id);
-    preliminary.push({
-      id,
-      row,
-      provider: row.provider,
-      family: gpuFamily(row.sku),
-      billing: billingClass(row.billing),
-      billingLabel: billingLabel(row.billing),
-      points,
-      latest: latestRow ? priceNumber(latestRow) : null,
-    });
-  }
-
-  const counts = new Map();
-  for (const series of preliminary) {
-    const key = `${series.provider}|${series.billing}|${series.family}`;
-    series.groupKey = key;
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
-  const seen = new Map();
-  for (const series of preliminary) {
-    const n = seen.get(series.groupKey) || 0;
-    series.variant = n;
-    seen.set(series.groupKey, n + 1);
-    const disambiguate = counts.get(series.groupKey) > 1;
-    // In the provider view every line shares the provider, so the GPU names the line instead.
-    series.label = options.view === "provider"
-      ? `${series.family} · ${series.billingLabel}${disambiguate ? ` · ${shortConfig(series.row)}` : ""}`
-      : seriesLabel(series.row, disambiguate);
-    series.dash = n === 0 ? DASH[series.billing] || "" : VARIANT_DASH[n] || "2 2";
-  }
-  return preliminary;
+// Daily average of the quotes priced today, on the days every one of them was priced. Any other day
+// is a gap, so the line never moves because a quote was added or went missing.
+export function groupHistory(model, card) {
+  const ids = card.quotes.filter((quote) => quote.price != null).map((quote) => quote.id);
+  return model.calendar.map((date) => {
+    const inArchive = model.present.has(date);
+    if (!ids.length || !inArchive) return { date, inArchive, value: null };
+    const values = ids.map((id) => priceNumber(model.rowOn(date, id)));
+    return { date, inArchive, value: values.some((value) => value == null) ? null : mean(values) };
+  });
 }

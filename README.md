@@ -4,16 +4,19 @@ Daily on-demand and spot rental prices for cloud GPUs — H100, H200, B200, B300
 
 **Live site:** https://rb365.github.io/gpu-price-index/
 
-The page is static. GitHub Pages serves this repository from the `main` branch, folder `/` (root). There is no build and no CDN. Fonts are the files in `assets/fonts/` (Newsreader and IBM Plex, SIL Open Font License).
+The page is static. GitHub Pages serves this repository from the `main` branch, folder `/` (root). There is no build and no CDN. Fonts are the files in `assets/fonts/` (IBM Plex on the page, Newsreader in the share image; SIL Open Font License). Light and dark follow the device setting.
 
 ## What it shows
 
-- Today at a glance: the cheapest on-demand and spot price for H100, H200, B200, and B300, and the biggest moves since 1 day, 1 week, 1 month, or 3 months ago.
-- Flagship quotes by provider and billing type. Every change names its direction and window and shows the earlier price and date, for example “▼ 9.9% cheaper than 1 month ago, was $3.8743 on 16 Nov”. A window older than the archive says so instead of showing a number.
-- A chart per GPU and per provider. On-demand, spot, and low priority can be toggled. Hover, tap, drag, or use the arrow keys to read any day. Blank prices are gaps. Nothing is interpolated.
-- The full latest snapshot, sortable and filterable, including smaller SKUs.
+One table, grouped by GPU (H100, H200, B200, B300). Each row is one provider’s flagship listing for that GPU and pricing type (on-demand, spot, spot average, low priority) with:
 
-Prices are shown with every decimal the source published and are never rounded.
+- today’s price in US dollars per GPU-hour, with every decimal the source published and never rounded;
+- the change against 1 day, 1 week, or 1 month ago, written out with its direction and the earlier price and date, for example “▼ 2.8% cheaper than 1 week ago (was $3.5912 on 9 Dec)”. A missing day, row, or price says so instead of showing a number;
+- a sparkline of that row’s daily price since the archive began. Blank or missing days are breaks; nothing is interpolated.
+
+Each GPU heading shows the average of that GPU’s rows priced today (“avg of 8 quotes”), its change against the same window, and a small chart of the average. The change only averages rows priced on both days, and says “same 3 quotes” with both averages when that is fewer than today’s rows. The heading chart averages today’s rows on the days all of them had a price and leaves other days as gaps. Headings stay visible when a group is folded.
+
+Tapping a heading folds its rows; chips at the top show only the chosen GPUs (`?gpu=H100,B300`). Both are remembered in the browser’s local storage. Tapping a row shows its SKU, region, source, all three changes, and a larger chart that can be read day by day. Smaller configurations and other GPUs are in the daily CSV files.
 
 These are public list prices and published spot averages. They are not investment advice.
 

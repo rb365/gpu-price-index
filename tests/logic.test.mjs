@@ -7,22 +7,23 @@ import { fileURLToPath } from "node:url";
 import {
   addDays,
   benchmarkQuotes,
-  biggestMovers,
   billingClass,
   billingLabel,
   buildModel,
   describeChange,
+  describeGroupChange,
+  formatAvg,
   formatDayCompact,
   formatPct,
   formatPctMagnitude,
   formatUsd,
   gpuFamily,
+  groupAverage,
+  groupHistory,
   latestFetchRows,
   parseCsv,
   pctChange,
   priceNumber,
-  selectSeries,
-  summarizeFamily,
   usdParts,
   weekday,
   windowById,
@@ -315,54 +316,99 @@ test("archive spot-checks as of 16 December 2026", () => {
   assert.equal(b300.quotes.some((item) => item.sku.includes("NVL72")), false);
   assert.equal(b300.quotes.find((item) => item.provider === "Lambda").price, 9.5);
 
-  const allB200 = selectSeries(model, {
-    view: "gpu",
-    gpu: "B200",
-    scope: "all",
-    billing: { "on-demand": true, spot: true, "low-priority": true },
-  });
-  assert.equal(allB200.some((series) => series.row.sku.includes("NVL72")), true);
+  const latestB200 = model.latestRows().filter((item) => gpuFamily(item.row.sku) === "B200");
+  assert.equal(latestB200.some((item) => item.row.sku.includes("NVL72")), true);
 
   const a6000 = model.latestRows().filter((item) => item.row.sku === "NVIDIA A6000" && item.row.gpu_count === "1");
   assert.equal(a6000.length, 2);
   assert.notEqual(a6000[0].id, a6000[1].id);
 
-  const coreweaveView = selectSeries(model, {
-    view: "provider",
-    provider: "CoreWeave",
-    billing: { "on-demand": true, spot: true, "low-priority": true },
-  });
-  assert.deepEqual(coreweaveView.map((series) => series.label), ["H100 · On-demand", "H200 · On-demand", "B200 · On-demand"]);
 });
 
-test("movers and GPU summaries as of 16 December 2026", () => {
+test("table rows, weekly changes, and sparkline history as of 16 December 2026", () => {
   const { model } = readArchive({ through: FROZEN_THROUGH });
   const cards = benchmarkQuotes(model);
-
-  const month = biggestMovers(cards, "1m");
+  assert.deepEqual(cards.map((card) => [card.family, card.quotes.length]), [["H100", 8], ["H200", 4], ["B200", 5], ["B300", 5]]);
   assert.deepEqual(
-    month.slice(0, 5).map((quote) => `${quote.provider} ${quote.family} ${quote.billing} ${formatPctMagnitude(quote.comparisons["1m"].pct)} ${quote.comparisons["1m"].status}`),
-    [
-      "CoreWeave B200 on-demand 67.2% pricier",
-      "CoreWeave H100 on-demand 31.0% pricier",
-      "CoreWeave H200 on-demand 29.0% pricier",
-      "AWS B300 spot 15.0% cheaper",
-      "AWS H100 spot 9.9% cheaper",
-    ],
+    cards.find((card) => card.family === "H100").quotes.map((quote) => `${quote.provider} ${quote.billingLabel}`),
+    ["AWS On-demand", "AWS Spot average", "Azure On-demand", "Azure Spot", "Azure Low priority", "CoreWeave On-demand", "Lambda On-demand", "Nebius On-demand"],
   );
-  const awsSpot = month.find((quote) => quote.provider === "AWS" && quote.family === "H100");
+
+  const week = windowById("1w");
+  const refs = { firstDate: model.calendar[0], refDate: model.latestDate };
+  const line = (quote) => {
+    const d = describeChange(quote.comparisons["1w"], week, refs);
+    return [d.arrow, d.main, d.vs, `(${d.was})`].filter(Boolean).join(" ");
+  };
+  const quote = (family, provider, billing) => cards.find((card) => card.family === family).quotes.find((item) => item.provider === provider && item.billing === billing);
+  assert.equal(line(quote("H100", "AWS", "spot")), "▼ 2.8% cheaper than 1 week ago (was $3.5912 on 9 Dec)");
+  assert.equal(line(quote("B300", "AWS", "spot")), "▲ 9.4% pricier than 1 week ago (was $6.931 on 9 Dec)");
+  assert.equal(line(quote("H100", "AWS", "on-demand")), "= No change vs 1 week ago (was also $6.88 on 9 Dec)");
+  assert.equal(line(quote("B300", "CoreWeave", "on-demand")), "Not listed now (no price on 9 Dec either)");
+
+  const awsSpot = quote("H100", "AWS", "spot");
   assert.equal(awsSpot.comparisons["1m"].thenDate, "2026-11-16");
   assert.equal(awsSpot.comparisons["1m"].then, 3.8743);
-  assert.deepEqual(biggestMovers(cards, "3m"), []);
-  assert.equal(cards.every((card) => card.quotes.every((quote) => ["no-file", "no-now"].includes(quote.comparisons["3m"].status))), true);
+  const history = model.pointsFor(awsSpot.id);
+  assert.equal(history.length, 32);
+  assert.equal(history[0].date, "2026-11-15");
+  assert.deepEqual(history.filter((point) => point.value == null).map((point) => point.date), ["2026-12-04"]);
 
-  const h100 = summarizeFamily(cards.find((card) => card.family === "H100"), "1m");
-  assert.equal(h100.onDemand.low.price, 4.5);
-  assert.deepEqual(h100.onDemand.low.quotes.map((quote) => quote.provider), ["Nebius"]);
-  assert.equal(h100.onDemand.max, 12.29);
-  assert.equal(h100.spot.low.price, 2.2712);
-  assert.equal(h100.counts.cheaper + h100.counts.pricier + h100.counts.same + h100.counts.na, 8);
+  const unlisted = model.pointsFor(quote("B300", "CoreWeave", "on-demand").id);
+  assert.equal(unlisted.every((point) => point.value == null), true);
+});
 
-  const b300 = summarizeFamily(cards.find((card) => card.family === "B300"), "1m");
-  assert.equal(b300.unlisted >= 1, true);
+test("group averages compare only quotes priced on both days", () => {
+  const { model } = readArchive({ through: FROZEN_THROUGH });
+  const cards = benchmarkQuotes(model);
+  const card = (family) => cards.find((item) => item.family === family);
+  const refs = { firstDate: model.calendar[0], refDate: model.latestDate };
+  const line = (family, windowId) => {
+    const d = describeGroupChange(groupAverage(card(family), windowId), windowById(windowId), refs);
+    return `avg ${d.level} · ${[d.arrow, d.main, d.vs, d.was && `(${d.was})`].filter(Boolean).join(" ")}`;
+  };
+
+  const h100 = groupAverage(card("H100"), "1w");
+  assert.equal(h100.count, 8);
+  assert.equal(h100.same, 8);
+  assert.equal(h100.avg, h100.nowSame);
+  assert.equal(line("H100", "1w"), "avg $5.57 · ▼ 0.2% cheaper than 1 week ago (was $5.58)");
+  assert.equal(line("H100", "1d"), "avg $5.5688 · ▼ 0.1% cheaper than 1 day ago (was $5.5729)");
+  assert.equal(line("B200", "1m"), "avg $10.75 · ▲ 13.2% pricier than 1 month ago (was $9.49)");
+
+  // CoreWeave B300 has no price and Lambda B300 first appeared on 16 Dec, so the change uses the other 3.
+  const b300 = groupAverage(card("B300"), "1w");
+  assert.equal(b300.count, 4);
+  assert.equal(b300.same, 3);
+  assert.equal(line("B300", "1w"), "avg $11.10 · ▲ 1.9% pricier than 1 week ago (same 3 quotes: was $11.41, now $11.63)");
+  assert.equal(line("H100", "3m"), "avg $5.57 · No snapshot 3 months ago (archive starts 15 Nov)");
+
+  assert.equal(formatAvg(5.12), "$5.12");
+  assert.equal(formatAvg(5.5729, 5.5688), "$5.5729");
+  assert.equal(formatAvg(5.28, 5.12), "$5.28");
+
+  const h100History = groupHistory(model, card("H100"));
+  assert.equal(h100History.length, 32);
+  assert.deepEqual(h100History.filter((point) => point.value == null).map((point) => point.date), ["2026-12-04"]);
+  assert.equal(h100History.at(-1).value, h100.avg);
+  const b300History = groupHistory(model, card("B300"));
+  assert.deepEqual(b300History.filter((point) => point.value != null).map((point) => point.date), ["2026-12-16"]);
+});
+
+test("a group with a new quote and a missing day stays apples to apples", () => {
+  const lambda = { provider: "Lambda", sku: "NVIDIA HGX H100", billing: "On-demand" };
+  const model = buildModel([
+    { date: "2026-12-14", rows: [row("2026-12-14", "4.00")] },
+    { date: "2026-12-15", rows: [row("2026-12-15", "")] },
+    { date: "2026-12-16", rows: [row("2026-12-16", "3.00"), row("2026-12-16", "9.00", lambda)] },
+  ]);
+  const card = benchmarkQuotes(model).find((item) => item.family === "H100");
+  const g = groupAverage(card, "1d");
+  assert.equal(g.count, 2);
+  assert.equal(g.avg, 6);
+  assert.equal(g.status, "no-common");
+  const d = describeGroupChange(g, windowById("1d"), { refDate: "2026-12-16" });
+  assert.equal(`${d.main} (${d.was})`, "No quote priced both days (today and 15 Dec)");
+  assert.equal(groupAverage(card, "1w").status, "no-file");
+  assert.deepEqual(groupHistory(model, card).map((point) => point.value), [null, null, 6]);
 });
